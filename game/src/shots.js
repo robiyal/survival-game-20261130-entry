@@ -117,6 +117,7 @@ export function stageShot(name, game) {
       game.player.x = tree.x - 70;
       game.player.y = tree.y + 30;
       game.player.swing = 0.8;
+      game.player.chopTarget = tree; // impact burst lands on THIS tree, not a stale autopilot target
       game.player.facing = 1;
     }
     // A scout wraith lurks at the forest edge, upper-left of the player —
@@ -166,6 +167,6 @@ export function stageShot(name, game) {
   game.player.x = game.world.fire.x + 30;
   game.player.y = game.world.fire.y + 130;
   placeBurningWraiths(game); // three wraiths burning in the open, not at the dark edge
-  game.showBanner('FAJAR — PANEN BONUS +6', 'Malam 2 selamat · Wraith terbakar · Kesehatan pulih', 999);
+  game.showBanner('FAJAR — PANEN BONUS +60', 'Malam 2 selamat · Wraith terbakar · Kesehatan pulih', 999);
   return 'play';
 }
