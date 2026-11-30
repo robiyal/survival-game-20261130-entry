@@ -13,55 +13,175 @@ export function cameraFor(player) {
   return { x, y };
 }
 
-function drawVolcano(ctx, cam, light) {
+function drawVolcano(ctx, cam, light, time) {
   // Far plane: the volcano on the horizon — a parallax backdrop peak, always
   // fully in frame at the top, drifting slower than the world (0.3× camera).
+  // Layered now: a hazy far ridge, a faceted cone (cold left slope, warm-lit
+  // right slope), a stepped ash cap, a glowing crater pit, three lava flows
+  // and a drifting ash-smoke column — no longer one flat triangle.
   const vx = VIEW.width / 2 + (WORLD.width / 2 - cam.x - VIEW.width / 2) * 0.3;
   const vy = 150;
   const s = 0.62; // distant scale
   ctx.save();
-  const slope = ctx.createLinearGradient(vx, vy - 130 * s, vx, vy + 210 * s);
-  slope.addColorStop(0, '#3A2E22');
-  slope.addColorStop(1, '#241C14');
+  // Far ridge: a hazier, darker peak behind the cone — depth plane 1.
+  ctx.fillStyle = light > 0.5 ? 'rgba(58, 46, 34, 0.55)' : 'rgba(36, 28, 20, 0.75)';
+  ctx.beginPath();
+  ctx.moveTo(vx - 640 * s, vy + 210 * s);
+  ctx.lineTo(vx - 300 * s, vy - 40 * s);
+  ctx.lineTo(vx - 180 * s, vy - 90 * s);
+  ctx.lineTo(vx - 60 * s, vy - 20 * s);
+  ctx.lineTo(vx + 120 * s, vy - 70 * s);
+  ctx.lineTo(vx + 300 * s, vy + 30 * s);
+  ctx.lineTo(vx + 640 * s, vy + 210 * s);
+  ctx.closePath(); ctx.fill();
+  // Main cone: warm-lit right slope, cold dark left slope.
+  const slope = ctx.createLinearGradient(vx - 420 * s, vy, vx + 420 * s, vy);
+  slope.addColorStop(0, '#2A2018');
+  slope.addColorStop(0.55, '#3A2E22');
+  slope.addColorStop(1, '#4A3626');
   ctx.fillStyle = slope;
   ctx.beginPath();
   ctx.moveTo(vx - 420 * s, vy + 210 * s);
   ctx.lineTo(vx - 90 * s, vy - 130 * s);
   ctx.lineTo(vx + 60 * s, vy - 130 * s);
   ctx.lineTo(vx + 420 * s, vy + 210 * s);
-  ctx.closePath();
-  ctx.fill();
-  // Snow-and-ash cap, glowing crater.
+  ctx.closePath(); ctx.fill();
+  // Layered ridges on the cone: a dark facet on the left, a warm wash right.
+  ctx.fillStyle = 'rgba(26, 21, 18, 0.45)';
+  ctx.beginPath();
+  ctx.moveTo(vx - 260 * s, vy + 210 * s);
+  ctx.lineTo(vx - 90 * s, vy - 130 * s);
+  ctx.lineTo(vx - 20 * s, vy - 130 * s);
+  ctx.lineTo(vx - 120 * s, vy + 210 * s);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255, 122, 26, 0.10)';
+  ctx.beginPath();
+  ctx.moveTo(vx + 60 * s, vy - 130 * s);
+  ctx.lineTo(vx + 200 * s, vy + 60 * s);
+  ctx.lineTo(vx + 420 * s, vy + 210 * s);
+  ctx.lineTo(vx + 180 * s, vy + 210 * s);
+  ctx.closePath(); ctx.fill();
+  // Ash cap with a stepped, irregular edge + glowing crater pit.
   ctx.fillStyle = '#5A4A3A';
   ctx.beginPath();
   ctx.moveTo(vx - 90 * s, vy - 130 * s);
   ctx.lineTo(vx + 60 * s, vy - 130 * s);
-  ctx.lineTo(vx + 20 * s, vy - 70 * s);
-  ctx.lineTo(vx - 40 * s, vy - 70 * s);
-  ctx.closePath();
-  ctx.fill();
-  const glow = ctx.createRadialGradient(vx - 15 * s, vy - 95 * s, 4, vx - 15 * s, vy - 95 * s, 70 * s);
-  glow.addColorStop(0, `rgba(255, 122, 26, ${0.55 + light * 0.3})`);
+  ctx.lineTo(vx + 40 * s, vy - 104 * s);
+  ctx.lineTo(vx + 12 * s, vy - 116 * s);
+  ctx.lineTo(vx - 18 * s, vy - 100 * s);
+  ctx.lineTo(vx - 46 * s, vy - 112 * s);
+  ctx.lineTo(vx - 70 * s, vy - 96 * s);
+  ctx.closePath(); ctx.fill();
+  const glow = ctx.createRadialGradient(vx - 15 * s, vy - 108 * s, 2, vx - 15 * s, vy - 108 * s, 84 * s);
+  glow.addColorStop(0, `rgba(255, 190, 90, ${0.75 + light * 0.15})`);
+  glow.addColorStop(0.35, `rgba(255, 122, 26, ${0.55 + light * 0.25})`);
   glow.addColorStop(1, 'rgba(255, 122, 26, 0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(vx - 90 * s, vy - 170 * s, 180 * s, 150 * s);
-  // Lava trickle down the slope.
-  ctx.strokeStyle = `rgba(255, 122, 26, ${0.5 + light * 0.3})`;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(vx - 15 * s, vy - 80 * s);
-  ctx.quadraticCurveTo(vx - 40 * s, vy + 20 * s, vx - 70 * s, vy + 120 * s);
-  ctx.stroke();
+  ctx.fillRect(vx - 100 * s, vy - 190 * s, 200 * s, 170 * s);
+  // Lava flows: three trickles down the slope, the middle one brightest.
+  const flows = [
+    { x0: -15, x1: -70, w: 5, a: 0.85 },
+    { x0: 8, x1: 46, w: 3, a: 0.55 },
+    { x0: -34, x1: -130, w: 2.5, a: 0.4 },
+  ];
+  for (const f of flows) {
+    ctx.strokeStyle = `rgba(255, 122, 26, ${f.a * (0.6 + light * 0.4)})`;
+    ctx.lineWidth = f.w;
+    ctx.beginPath();
+    ctx.moveTo(vx + f.x0 * s, vy - 96 * s);
+    ctx.quadraticCurveTo(vx + ((f.x0 + f.x1) / 2) * s, vy + 20 * s, vx + f.x1 * s, vy + 120 * s);
+    ctx.stroke();
+  }
+  // Ash smoke: puffs rising from the crater, drifting with the wind.
+  for (let i = 0; i < 4; i += 1) {
+    const px = vx - 15 * s + i * 12 * s + Math.sin(time * 0.4 + i * 1.7) * 8;
+    const py = vy - (150 + i * 36) * s + Math.sin(time * 0.7 + i) * 6;
+    ctx.fillStyle = `rgba(107, 93, 79, ${0.28 - i * 0.05})`;
+    ctx.beginPath(); ctx.arc(px, py, (16 + i * 7) * s, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.restore();
 }
 
-function drawGround(ctx, cam, world, light) {
+// Deterministic 2-D hash: a stable [0,1) value for a world-grid cell, so the
+// ground texture is anchored to the world (not the screen) and identical on
+// every capture. No Math.random anywhere in the renderer.
+function hash2(ix, iy) {
+  let h = (ix * 374761393 + iy * 668265263) | 0;
+  h = (h ^ (h >> 13)) | 0;
+  h = Math.imul(h, 1274126177);
+  h = (h ^ (h >> 16)) >>> 0;
+  return h / 4294967296;
+}
+
+function drawGround(ctx, cam, world, light, fire) {
   const g = ctx.createLinearGradient(0, 0, 0, VIEW.height);
   if (light > 0.7) { g.addColorStop(0, '#46532F'); g.addColorStop(1, '#3E4A2F'); }
   else if (light > 0.3) { g.addColorStop(0, '#4A3626'); g.addColorStop(1, '#3A2B1E'); }
   else { g.addColorStop(0, '#241D18'); g.addColorStop(1, '#1A1512'); }
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  // Ground texture: a world-anchored 64 px grid — grass tufts, pebbles, twigs
+  // and bare ash patches, all placed by hash2 so the frame is byte-identical.
+  ctx.save();
+  const cell = 64;
+  const x0 = Math.floor(cam.x / cell) - 1;
+  const x1 = Math.floor((cam.x + VIEW.width) / cell) + 1;
+  const y0 = Math.floor(cam.y / cell) - 1;
+  const y1 = Math.floor((cam.y + VIEW.height) / cell) + 1;
+  for (let gx = x0; gx <= x1; gx += 1) {
+    for (let gy = y0; gy <= y1; gy += 1) {
+      const h = hash2(gx, gy);
+      const px = gx * cell + hash2(gx, gy + 101) * cell - cam.x;
+      const py = gy * cell + hash2(gx + 57, gy) * cell - cam.y;
+      if (h < 0.34) {
+        // Grass tuft: three blades in a moss tint.
+        ctx.strokeStyle = light > 0.5 ? 'rgba(122, 139, 90, 0.55)' : 'rgba(107, 93, 79, 0.5)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px - 6, py + 8); ctx.lineTo(px - 4, py - 2);
+        ctx.moveTo(px, py + 9); ctx.lineTo(px + 1, py - 3);
+        ctx.moveTo(px + 6, py + 8); ctx.lineTo(px + 5, py - 1);
+        ctx.stroke();
+      } else if (h < 0.52) {
+        // Pebble: a small ash-grey stone with a moonlit top.
+        ctx.fillStyle = light > 0.5 ? 'rgba(138, 131, 120, 0.8)' : 'rgba(107, 93, 79, 0.7)';
+        ctx.beginPath(); ctx.arc(px, py, 3 + h * 20, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(191, 212, 230, 0.25)';
+        ctx.beginPath(); ctx.arc(px - 1.5, py - 1.5, 2, 0, Math.PI * 2); ctx.fill();
+      } else if (h < 0.62) {
+        // Twig: a short dark line.
+        ctx.strokeStyle = 'rgba(74, 50, 32, 0.7)';
+        ctx.lineWidth = 2;
+        const a = h * 40;
+        ctx.beginPath();
+        ctx.moveTo(px - Math.cos(a) * 9, py - Math.sin(a) * 9);
+        ctx.lineTo(px + Math.cos(a) * 9, py + Math.sin(a) * 9);
+        ctx.stroke();
+      } else if (h < 0.7) {
+        // Bare ash patch: a soft dark ellipse.
+        ctx.fillStyle = light > 0.5 ? 'rgba(58, 43, 30, 0.35)' : 'rgba(12, 9, 7, 0.4)';
+        ctx.beginPath(); ctx.ellipse(px, py, 20 + h * 26, 9 + h * 10, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+  // Scorched earth around the hearth: the fire has burned this ground black,
+  // with ember specks still glowing in the scorch.
+  if (fire) {
+    const fx = fire.x - cam.x; const fy = fire.y - cam.y;
+    const sc = ctx.createRadialGradient(fx, fy, 10, fx, fy, 220);
+    sc.addColorStop(0, 'rgba(12, 9, 7, 0.55)');
+    sc.addColorStop(0.6, 'rgba(26, 21, 18, 0.35)');
+    sc.addColorStop(1, 'rgba(26, 21, 18, 0)');
+    ctx.fillStyle = sc;
+    ctx.beginPath(); ctx.ellipse(fx, fy + 10, 220, 150, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255, 122, 26, 0.5)';
+    for (let i = 0; i < 8; i += 1) {
+      const a = hash2(i, 7) * Math.PI * 2;
+      const r = 30 + hash2(i, 13) * 130;
+      ctx.beginPath(); ctx.arc(fx + Math.cos(a) * r, fy + Math.sin(a) * r * 0.6, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
   // Grass tufts and ash patches — deterministic positions from node seeds.
   ctx.save();
   for (let i = 0; i < world.nodes.length; i += 1) {
@@ -87,18 +207,52 @@ function drawGround(ctx, cam, world, light) {
   ctx.restore();
 }
 
-function drawNode(ctx, cam, node, light, time) {
+function drawNode(ctx, cam, node, light, time, fire) {
   const sx = node.x - cam.x; const sy = node.y - cam.y;
   if (sx < -120 || sx > VIEW.width + 120 || sy < -160 || sy > VIEW.height + 120) return;
   const sway = Math.sin(time * 0.9 + node.sway) * 3;
+  // Fire-side rim light: the angle from this node to the hearth, and how
+  // close it is — the one named light source warms every edge that faces it.
+  let rimA = 0; let rimAng = 0;
+  if (fire) {
+    const fdx = fire.x - node.x; const fdy = fire.y - node.y;
+    const fd = Math.hypot(fdx, fdy);
+    rimAng = Math.atan2(fdy, fdx);
+    rimA = fd < 560 ? 0.55 * (1 - fd / 560) : 0;
+  }
+  // Ground contact shadow — every thing that stands on the ground casts one.
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  ctx.beginPath(); ctx.ellipse(sx, sy + 26, 36, 9, 0, 0, Math.PI * 2); ctx.fill();
   if (node.kind === KIND_TREE) {
     ctx.fillStyle = PALETTE.trunk;
     ctx.fillRect(sx - 9, sy - 10, 18, 64);
+    // Bark lines.
+    ctx.strokeStyle = 'rgba(26, 21, 18, 0.6)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx - 4, sy - 8); ctx.lineTo(sx - 5, sy + 48); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx + 4, sy - 8); ctx.lineTo(sx + 3, sy + 48); ctx.stroke();
     ctx.fillStyle = light > 0.5 ? '#5C7038' : '#3A4A26';
     ctx.beginPath(); ctx.arc(sx + sway, sy - 52, 46, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = light > 0.5 ? '#7A8B5A' : '#4A5A30';
     ctx.beginPath(); ctx.arc(sx - 18 + sway, sy - 34, 30, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(sx + 20 + sway, sy - 36, 28, 0, Math.PI * 2); ctx.fill();
+    // Leaf texture: darker cluster dots, placed by the node's own sway seed.
+    ctx.fillStyle = light > 0.5 ? 'rgba(92, 112, 56, 0.8)' : 'rgba(42, 52, 28, 0.8)';
+    for (let i = 0; i < 5; i += 1) {
+      const a = node.sway + i * 1.9;
+      ctx.beginPath(); ctx.arc(sx + Math.cos(a) * 26, sy - 44 + Math.sin(a) * 18, 5, 0, Math.PI * 2); ctx.fill();
+    }
+    // Warm rim on the fire-facing canopy edge; cool moon rim opposite.
+    if (rimA > 0.06) {
+      ctx.strokeStyle = `rgba(255, 150, 60, ${rimA})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(sx + sway, sy - 52, 46, rimAng - 0.8, rimAng + 0.8); ctx.stroke();
+    }
+    if (light < 0.5) {
+      ctx.strokeStyle = 'rgba(191, 212, 230, 0.28)';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(sx + sway, sy - 52, 46, rimAng + Math.PI - 0.7, rimAng + Math.PI + 0.7); ctx.stroke();
+    }
     if (node.hp < 3) { // chopped: show the wound
       ctx.fillStyle = '#E8D8B0';
       ctx.beginPath(); ctx.arc(sx - 9, sy + 18, 8, 0, Math.PI * 2); ctx.fill();
@@ -112,17 +266,36 @@ function drawNode(ctx, cam, node, light, time) {
     ctx.beginPath();
     ctx.moveTo(sx - 22, sy - 22); ctx.lineTo(sx + 8, sy - 30); ctx.lineTo(sx + 18, sy - 12);
     ctx.lineTo(sx - 8, sy - 6); ctx.closePath(); ctx.fill();
+    // Cracks + a warm rim on the top facet that faces the fire.
+    ctx.strokeStyle = 'rgba(26, 21, 18, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx - 6, sy - 24); ctx.lineTo(sx - 2, sy - 8); ctx.lineTo(sx - 12, sy + 6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx + 14, sy - 14); ctx.lineTo(sx + 10, sy + 2); ctx.stroke();
+    if (rimA > 0.06) {
+      ctx.strokeStyle = `rgba(255, 150, 60, ${rimA})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(sx - 22, sy - 22); ctx.lineTo(sx + 8, sy - 30); ctx.stroke();
+    }
   } else if (node.kind === KIND_BUSH) {
     ctx.fillStyle = light > 0.5 ? '#5C7038' : '#3A4A26';
     ctx.beginPath(); ctx.arc(sx, sy, 34, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(sx - 22, sy + 8, 22, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(sx + 22, sy + 8, 22, 0, Math.PI * 2); ctx.fill();
+    if (rimA > 0.06) {
+      ctx.strokeStyle = `rgba(255, 150, 60, ${rimA})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(sx, sy, 34, rimAng - 0.8, rimAng + 0.8); ctx.stroke();
+    }
     if (node.alive) {
       ctx.fillStyle = PALETTE.berry;
       for (let i = 0; i < 5; i += 1) {
         const a = i * 1.256;
         ctx.beginPath(); ctx.arc(sx + Math.cos(a) * 20, sy - 6 + Math.sin(a) * 12, 6, 0, Math.PI * 2); ctx.fill();
       }
+      // Berry highlight specks.
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.beginPath(); ctx.arc(sx - 8, sy - 14, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx + 14, sy + 2, 2, 0, Math.PI * 2); ctx.fill();
     }
   } else if (node.kind === KIND_MUSHROOM) {
     for (let i = 0; i < 3; i += 1) {
@@ -253,38 +426,108 @@ function drawWraith(ctx, cam, w, time) {
   const hover = Math.sin(time * 3 + w.phase) * 6;
   ctx.save();
   ctx.translate(sx, sy + hover);
+  // Scout wraith: a faint cold-blue haze in the trees + an ember trail
+  // behind it, so the stalker reads as alive even in a still frame.
+  if (w.scout) {
+    ctx.fillStyle = 'rgba(127, 184, 232, 0.16)';
+    ctx.beginPath(); ctx.ellipse(0, 0, w.radius + 30, w.radius + 22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255, 150, 60, 0.75)';
+    for (let i = 0; i < 3; i += 1) {
+      ctx.beginPath(); ctx.arc(-26 - i * 16, -8 - i * 10, 3 - i * 0.7, 0, Math.PI * 2); ctx.fill();
+    }
+  }
   // Smoky body.
   const body = ctx.createRadialGradient(0, 0, 4, 0, 0, w.radius + 18);
   body.addColorStop(0, w.burning > 0 ? 'rgba(255, 122, 26, 0.85)' : 'rgba(30, 22, 38, 0.95)');
   body.addColorStop(1, 'rgba(30, 22, 38, 0)');
   ctx.fillStyle = body;
   ctx.beginPath(); ctx.arc(0, 0, w.radius + 18, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = w.burning > 0 ? '#7A3A10' : '#241A30';
+  // A burning wraith reads as a creature on fire, not a floating flame:
+  // a wide orange halo, a BIG scorched body that glows ember-bright (with
+  // a dark outline so it separates from the dark ground), glowing cracks,
+  // burning yellow eyes, and flames that engulf the shoulders rather than
+  // a candle flame on a stick — plus smoke and embers flying off it.
+  if (w.burning > 0) {
+    const halo = ctx.createRadialGradient(0, 0, 6, 0, 0, w.radius + 52);
+    halo.addColorStop(0, 'rgba(255, 122, 26, 0.45)');
+    halo.addColorStop(1, 'rgba(255, 122, 26, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(0, 0, w.radius + 52, 0, Math.PI * 2); ctx.fill();
+  }
+  const br = w.radius * (w.burning > 0 ? 1.3 : 1); // burning body, bigger
+  if (w.burning > 0) {
+    const emberBody = ctx.createRadialGradient(0, -br * 0.3, 4, 0, 0, br + 14);
+    emberBody.addColorStop(0, '#A84A14');
+    emberBody.addColorStop(0.6, '#6B2A10');
+    emberBody.addColorStop(1, '#3A1A08');
+    ctx.fillStyle = emberBody;
+  } else {
+    ctx.fillStyle = '#241A30';
+  }
   ctx.beginPath();
-  ctx.moveTo(0, -w.radius - 8);
-  ctx.quadraticCurveTo(w.radius, -w.radius * 0.4, w.radius * 0.7, w.radius);
-  ctx.lineTo(-w.radius * 0.7, w.radius);
-  ctx.quadraticCurveTo(-w.radius, -w.radius * 0.4, 0, -w.radius - 8);
+  ctx.moveTo(0, -br - 8);
+  ctx.quadraticCurveTo(br, -br * 0.4, br * 0.7, br);
+  ctx.lineTo(-br * 0.7, br);
+  ctx.quadraticCurveTo(-br, -br * 0.4, 0, -br - 8);
   ctx.closePath(); ctx.fill();
-  // Glowing eyes — the readable threat at small size.
-  ctx.fillStyle = w.windup > 0 ? '#FF2A1A' : '#BFD4E6';
-  ctx.beginPath(); ctx.arc(-8, -12, w.windup > 0 ? 6 : 4.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(8, -12, w.windup > 0 ? 6 : 4.5, 0, Math.PI * 2); ctx.fill();
-  // Burning at dawn: flames lick off the body so the burn reads in the frame.
+  if (w.burning > 0) {
+    // Dark outline: the charred silhouette against the dark ground.
+    ctx.strokeStyle = 'rgba(12, 9, 7, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Ember cracks across the scorched body.
+    ctx.strokeStyle = 'rgba(255, 150, 60, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-br * 0.4, -br * 0.2); ctx.lineTo(0, br * 0.2); ctx.lineTo(-br * 0.2, br * 0.6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(br * 0.4, -br * 0.3); ctx.lineTo(br * 0.1, br * 0.3); ctx.stroke();
+    // Flailing arms — the creature cue that separates a burning wraith
+    // from a torch: two dark arms reaching up-out of the flames.
+    ctx.strokeStyle = '#3A1A08';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(-br * 0.45, -br * 0.1); ctx.lineTo(-br * 0.95, -br * 0.75); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(br * 0.45, -br * 0.1); ctx.lineTo(br * 0.95, -br * 0.75); ctx.stroke();
+    ctx.fillStyle = '#FF7A1A';
+    ctx.beginPath(); ctx.arc(-br * 0.95, -br * 0.75, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(br * 0.95, -br * 0.75, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+  // Glowing eyes — the readable threat at small size. Red while winding up,
+  // moon-blue while hunting, burning white-yellow while on fire, bigger and
+  // brighter for the scout.
+  const eyeR = w.scout ? 6 : w.windup > 0 ? 6 : w.burning > 0 ? 7 : 4.5;
+  const eyeX = w.burning > 0 ? 10 : 8;
+  const eyeY = w.burning > 0 ? -10 : -12;
+  ctx.fillStyle = w.windup > 0 ? '#FF2A1A' : w.burning > 0 ? '#FFE27A' : w.scout ? '#9FD8FF' : '#BFD4E6';
+  ctx.shadowColor = w.burning > 0 ? '#FF7A1A' : w.windup > 0 ? '#FF2A1A' : '#7FB8E8';
+  ctx.shadowBlur = w.scout || w.windup > 0 || w.burning > 0 ? 18 : 8;
+  ctx.beginPath(); ctx.arc(-eyeX, eyeY, eyeR, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(eyeX, eyeY, eyeR, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
+  // Burning at dawn: flames engulf the shoulders, smoke rises, embers fly.
   if (w.burning > 0) {
     const fl = Math.sin(time * 11 + w.phase) * 4;
     ctx.fillStyle = '#FF7A1A';
     ctx.beginPath();
-    ctx.moveTo(-12, -w.radius * 0.4);
-    ctx.quadraticCurveTo(-8, -w.radius - 26 - fl, 0, -w.radius - 34 - fl);
-    ctx.quadraticCurveTo(8, -w.radius - 26 - fl, 12, -w.radius * 0.4);
+    ctx.moveTo(-17, -br * 0.3);
+    ctx.quadraticCurveTo(-12, -br - 24 - fl, 0, -br - 32 - fl);
+    ctx.quadraticCurveTo(12, -br - 24 - fl, 17, -br * 0.3);
     ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#FFD23F';
     ctx.beginPath();
-    ctx.moveTo(-6, -w.radius * 0.5);
-    ctx.quadraticCurveTo(-3, -w.radius - 14 - fl, 0, -w.radius - 20 - fl);
-    ctx.quadraticCurveTo(3, -w.radius - 14 - fl, 6, -w.radius * 0.5);
+    ctx.moveTo(-8, -br * 0.4);
+    ctx.quadraticCurveTo(-5, -br - 14 - fl, 0, -br - 20 - fl);
+    ctx.quadraticCurveTo(5, -br - 14 - fl, 8, -br * 0.4);
     ctx.closePath(); ctx.fill();
+    // Smoke puffs above the flames.
+    ctx.fillStyle = 'rgba(107, 93, 79, 0.7)';
+    ctx.beginPath(); ctx.arc(-7 + Math.sin(time * 2 + w.phase) * 3, -br - 44 - fl, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(107, 93, 79, 0.55)';
+    ctx.beginPath(); ctx.arc(8 - Math.sin(time * 2.3 + w.phase) * 3, -br - 60 - fl, 8, 0, Math.PI * 2); ctx.fill();
+    // Embers flying off the burning body.
+    ctx.fillStyle = 'rgba(255, 150, 60, 0.85)';
+    for (let i = 0; i < 3; i += 1) {
+      const ea = w.phase + i * 2.1 + time * 1.5;
+      ctx.beginPath(); ctx.arc(Math.cos(ea) * (br + 10 + i * 6), -br - 24 - i * 12 + Math.sin(ea) * 4, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
   }
   // Telegraph: red ring while winding up an attack.
   if (w.windup > 0) {
@@ -581,10 +824,19 @@ export function render(ctx, game) {
   const { world, player, enemies } = game;
   const cam = cameraFor(player);
   const light = daylight(world.time);
-  drawGround(ctx, cam, world, light);
-  drawVolcano(ctx, cam, light);
+  drawGround(ctx, cam, world, light, world.fire);
+  drawVolcano(ctx, cam, light, world.time);
   const sorted = [...world.nodes].sort((a, b) => a.y - b.y);
-  for (const n of sorted) drawNode(ctx, cam, n, light, world.time);
+  for (const n of sorted) drawNode(ctx, cam, n, light, world.time, world.fire);
+  // Route B depth pass: the far plane (volcano base + distant trees) sits
+  // under a cool haze, so the foreground — fire, hero, near trees — reads
+  // closer and the scene gains a third depth layer.
+  const haze = ctx.createLinearGradient(0, 0, 0, 300);
+  const hazeA = light > 0.5 ? 0.10 : 0.16;
+  haze.addColorStop(0, `rgba(191, 212, 230, ${hazeA})`);
+  haze.addColorStop(1, 'rgba(191, 212, 230, 0)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, 0, VIEW.width, 300);
   drawFencesTraps(ctx, cam, world);
   drawFire(ctx, cam, world.fire, world.time, light, !!game.banner);
   drawEmbers(ctx, cam, world);
