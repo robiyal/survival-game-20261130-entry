@@ -3,7 +3,8 @@
 import { VIEW, WORLD, PALETTE, PLAYER, FIRE } from './config.js';
 import { phaseOf, phaseLabel, daylight } from './world.js';
 import { KIND_TREE, KIND_ROCK, KIND_BUSH, KIND_MUSHROOM } from './world.js';
-import { ITEMS, RECIPES } from './config.js';
+import { ITEMS, RECIPES, SLOT_IDS } from './config.js';
+import { canCraft } from './crafting.js';
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -11,6 +12,108 @@ export function cameraFor(player) {
   const x = clamp(player.x - VIEW.width / 2, 0, WORLD.width - VIEW.width);
   const y = clamp(player.y - VIEW.height / 2, 0, WORLD.height - VIEW.height);
   return { x, y };
+}
+
+// Phase sky: a band across the top of the frame behind the volcano, so the
+// four phases read instantly and differently (V2 weakness: dawn looked like
+// day). All colours are tints/shades of the palette (moon, ember, charcoal).
+// Stars, sun/moon and clouds are placed by hash2 and drift with `time` —
+// deterministic, because time is fixed in every staged shot.
+function drawSky(ctx, light, time) {
+  // The sky band: a fixed backdrop painted before the volcano. No camera
+  // offset (the sky does not scroll with the player).
+  const phase = phaseOf(time);
+  const H = 340;
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  let disc = null; // {x, y, r, core, glow}
+  let bottom = '#C9D6DE'; // sky colour at the band's bottom edge (for the fade)
+  if (phase === 'day' && time < 8) {
+    // Dawn: amber horizon climbing out of a mauve night.
+    g.addColorStop(0, '#4A3A4C');
+    g.addColorStop(0.55, '#8A5638');
+    g.addColorStop(1, '#F0A84C');
+    bottom = '#F0A84C';
+    disc = { x: 1020, y: 250 - time * 8, r: 34, core: '#FFD23F', glow: 'rgba(255, 170, 60, 0.5)' };
+  } else if (phase === 'day') {
+    g.addColorStop(0, '#7FA3BC');
+    g.addColorStop(0.7, '#A8BFCB');
+    g.addColorStop(1, '#C9D6DE');
+    bottom = '#C9D6DE';
+    disc = { x: 1050, y: 92, r: 30, core: '#F2E8C8', glow: 'rgba(242, 232, 200, 0.35)' };
+  } else if (phase === 'dusk') {
+    g.addColorStop(0, '#3A3040');
+    g.addColorStop(0.6, '#8A4A34');
+    g.addColorStop(1, '#E8863A');
+    bottom = '#E8863A';
+    disc = { x: 1020, y: 230, r: 38, core: '#FF7A1A', glow: 'rgba(255, 122, 26, 0.5)' };
+  } else {
+    g.addColorStop(0, '#0B0F1A');
+    g.addColorStop(0.7, '#141A28');
+    g.addColorStop(1, '#1E2436');
+    bottom = '#1E2436';
+    disc = { x: 1050, y: 92, r: 26, core: '#DCE8F2', glow: 'rgba(191, 212, 230, 0.3)' };
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, VIEW.width, H - 60);
+  // Soft bottom edge: fade the sky into the ground over 60 px, so the band
+  // never reads as a hard wall across the frame (demo-1 defect).
+  const fb = ctx.createLinearGradient(0, H - 60, 0, H);
+  fb.addColorStop(0, bottom);
+  fb.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = fb;
+  ctx.fillRect(0, H - 60, VIEW.width, 60);
+  // Stars: only when the light is low; twinkle is time-driven, deterministic.
+  if (light < 0.45) {
+    const starA = (0.45 - light) * 2.2;
+    for (let i = 0; i < 46; i += 1) {
+      const sx = hash2(i, 3) * VIEW.width;
+      const sy = hash2(i, 11) * 260;
+      const tw = 0.5 + 0.5 * Math.sin(time * 2 + i * 1.3);
+      ctx.fillStyle = `rgba(220, 232, 242, ${starA * (0.35 + tw * 0.5)})`;
+      const r = hash2(i, 7) < 0.2 ? 2.2 : 1.3;
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // Sun / moon disc with a soft halo.
+  if (disc) {
+    const halo = ctx.createRadialGradient(disc.x, disc.y, 4, disc.x, disc.y, disc.r * 2.6);
+    halo.addColorStop(0, disc.glow);
+    halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(disc.x, disc.y, disc.r * 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = disc.core;
+    ctx.beginPath(); ctx.arc(disc.x, disc.y, disc.r, 0, Math.PI * 2); ctx.fill();
+    if (phase === 'night') {
+      ctx.fillStyle = 'rgba(141, 163, 188, 0.7)';
+      ctx.beginPath(); ctx.arc(disc.x - 8, disc.y - 6, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(disc.x + 7, disc.y + 8, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // Clouds: slow deterministic puffs drifting with time.
+  for (let i = 0; i < 5; i += 1) {
+    const cxp = ((hash2(i, 21) * 1500 + time * (3 + i)) % 1500) - 110;
+    const cyp = 46 + hash2(i, 33) * 150;
+    const ca = phase === 'night' ? 0.10 : phase === 'dusk' ? 0.16 : 0.20;
+    ctx.fillStyle = phase === 'dusk' ? `rgba(232, 134, 58, ${ca})` : `rgba(220, 232, 242, ${ca})`;
+    ctx.beginPath(); ctx.ellipse(cxp, cyp, 66 + hash2(i, 41) * 40, 15 + hash2(i, 55) * 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cxp + 42, cyp + 6, 44, 11, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // Falling ash: short diagonal streaks, denser near the volcano.
+  ctx.strokeStyle = phase === 'night' ? 'rgba(191, 212, 230, 0.20)' : 'rgba(107, 93, 79, 0.30)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 14; i += 1) {
+    const ax = (hash2(i, 77) * VIEW.width + time * 6) % VIEW.width;
+    const ay = (hash2(i, 91) * 320 + time * 22) % 320;
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax - 5, ay + 12); ctx.stroke();
+  }
+  // Horizon glow where the sky meets the ground — warm at dawn/dusk.
+  if (phase === 'dusk' || (phase === 'day' && time < 8)) {
+    const hg = ctx.createLinearGradient(0, H - 70, 0, H);
+    hg.addColorStop(0, 'rgba(255, 122, 26, 0)');
+    hg.addColorStop(1, 'rgba(255, 122, 26, 0.22)');
+    ctx.fillStyle = hg;
+    ctx.fillRect(0, H - 70, VIEW.width, 70);
+  }
 }
 
 function drawVolcano(ctx, cam, light, time) {
@@ -61,6 +164,43 @@ function drawVolcano(ctx, cam, light, time) {
   ctx.lineTo(vx + 420 * s, vy + 210 * s);
   ctx.lineTo(vx + 180 * s, vy + 210 * s);
   ctx.closePath(); ctx.fill();
+  // Silhouette breakers: a secondary cone on the left flank and jagged rock
+  // outcrops jutting from both slopes — the cone is no longer one straight
+  // triangle (V2's remaining "big triangle" read).
+  ctx.fillStyle = '#33291F';
+  ctx.beginPath();
+  ctx.moveTo(vx - 560 * s, vy + 210 * s);
+  ctx.lineTo(vx - 430 * s, vy + 40 * s);
+  ctx.lineTo(vx - 330 * s, vy + 210 * s);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255, 122, 26, 0.12)';
+  ctx.beginPath();
+  ctx.moveTo(vx - 430 * s, vy + 40 * s);
+  ctx.lineTo(vx - 380 * s, vy + 120 * s);
+  ctx.lineTo(vx - 330 * s, vy + 210 * s);
+  ctx.closePath(); ctx.fill();
+  const ledges = [
+    { x: -400, y: 60, w: 46, h: 26 },
+    { x: -330, y: -30, w: 36, h: 22 },
+    { x: 300, y: 20, w: 52, h: 28 },
+    { x: 380, y: 110, w: 38, h: 20 },
+  ];
+  for (const L of ledges) {
+    const lx = vx + L.x * s; const ly = vy + L.y * s;
+    ctx.fillStyle = 'rgba(26, 21, 18, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(lx - L.w * s, ly);
+    ctx.lineTo(lx - L.w * 0.4 * s, ly - L.h * s);
+    ctx.lineTo(lx + L.w * 0.3 * s, ly - L.h * 0.7 * s);
+    ctx.lineTo(lx + L.w * s, ly);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 122, 26, 0.18)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(lx - L.w * 0.4 * s, ly - L.h * s);
+    ctx.lineTo(lx + L.w * 0.3 * s, ly - L.h * 0.7 * s);
+    ctx.stroke();
+  }
   // Ash cap with a stepped, irregular edge + glowing crater pit.
   ctx.fillStyle = '#5A4A3A';
   ctx.beginPath();
@@ -72,6 +212,22 @@ function drawVolcano(ctx, cam, light, time) {
   ctx.lineTo(vx - 46 * s, vy - 112 * s);
   ctx.lineTo(vx - 70 * s, vy - 96 * s);
   ctx.closePath(); ctx.fill();
+  // Crater rim teeth + a lava spill over the rim — the crater is alive.
+  ctx.fillStyle = '#3A2E22';
+  for (let i = 0; i < 5; i += 1) {
+    const tx = vx + (-80 + i * 34) * s;
+    ctx.beginPath();
+    ctx.moveTo(tx - 12 * s, vy - 128 * s);
+    ctx.lineTo(tx, vy - (146 + (i % 2) * 8) * s);
+    ctx.lineTo(tx + 12 * s, vy - 128 * s);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.strokeStyle = `rgba(255, 150, 60, ${0.7 + light * 0.2})`;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(vx + 30 * s, vy - 108 * s);
+  ctx.quadraticCurveTo(vx + 60 * s, vy - 40 * s, vx + 90 * s, vy + 60 * s);
+  ctx.stroke();
   const glow = ctx.createRadialGradient(vx - 15 * s, vy - 108 * s, 2, vx - 15 * s, vy - 108 * s, 84 * s);
   glow.addColorStop(0, `rgba(255, 190, 90, ${0.75 + light * 0.15})`);
   glow.addColorStop(0.35, `rgba(255, 122, 26, ${0.55 + light * 0.25})`);
@@ -161,6 +317,35 @@ function drawGround(ctx, cam, world, light, fire) {
         // Bare ash patch: a soft dark ellipse.
         ctx.fillStyle = light > 0.5 ? 'rgba(58, 43, 30, 0.35)' : 'rgba(12, 9, 7, 0.4)';
         ctx.beginPath(); ctx.ellipse(px, py, 20 + h * 26, 9 + h * 10, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+  // Painterly stipple: deterministic dither dots + short brush dashes in two
+  // tints, so the ground reads brushed, not flat-filled.
+  ctx.save();
+  const sCell = 32;
+  const sx0 = Math.floor(cam.x / sCell) - 1;
+  const sx1 = Math.floor((cam.x + VIEW.width) / sCell) + 1;
+  const sy0 = Math.floor(cam.y / sCell) - 1;
+  const sy1 = Math.floor((cam.y + VIEW.height) / sCell) + 1;
+  for (let gx = sx0; gx <= sx1; gx += 1) {
+    for (let gy = sy0; gy <= sy1; gy += 1) {
+      const h = hash2(gx + 211, gy + 307);
+      if (h > 0.55) continue;
+      const px = gx * sCell + hash2(gx, gy + 401) * sCell - cam.x;
+      const py = gy * sCell + hash2(gx + 313, gy) * sCell - cam.y;
+      if (h < 0.3) {
+        ctx.strokeStyle = light > 0.5 ? 'rgba(122, 139, 90, 0.28)' : 'rgba(107, 93, 79, 0.30)';
+        ctx.lineWidth = 2;
+        const a = hash2(gx + 17, gy) * Math.PI;
+        ctx.beginPath();
+        ctx.moveTo(px - Math.cos(a) * 7, py - Math.sin(a) * 7);
+        ctx.lineTo(px + Math.cos(a) * 7, py + Math.sin(a) * 7);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = light > 0.5 ? 'rgba(62, 74, 47, 0.35)' : 'rgba(12, 9, 7, 0.35)';
+        ctx.beginPath(); ctx.arc(px, py, 1.6, 0, Math.PI * 2); ctx.fill();
       }
     }
   }
@@ -330,6 +515,40 @@ function drawFire(ctx, cam, fire, time, light, hideLabel) {
     glow.addColorStop(1, 'rgba(255, 122, 26, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath(); ctx.arc(sx, sy, radius, 0, Math.PI * 2); ctx.fill();
+    // Volumetric light: a wide outer halo + three flickering shafts, so the
+    // fire feels like a volume of light, not a flat disc.
+    const halo = ctx.createRadialGradient(sx, sy, radius * 0.4, sx, sy, radius * 1.9);
+    halo.addColorStop(0, 'rgba(255, 122, 26, 0.10)');
+    halo.addColorStop(1, 'rgba(255, 122, 26, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(sx, sy, radius * 1.9, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 3; i += 1) {
+      const sa = -Math.PI / 2 + (i - 1) * 0.55 + Math.sin(time * 2.1 + i * 2.4) * 0.08;
+      const sl = radius * (1.25 + 0.15 * Math.sin(time * 3.3 + i * 1.7));
+      const sg = ctx.createLinearGradient(sx, sy, sx + Math.cos(sa) * sl, sy + Math.sin(sa) * sl);
+      sg.addColorStop(0, 'rgba(255, 190, 90, 0.20)');
+      sg.addColorStop(1, 'rgba(255, 190, 90, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + Math.cos(sa - 0.09) * sl, sy + Math.sin(sa - 0.09) * sl);
+      ctx.lineTo(sx + Math.cos(sa + 0.09) * sl, sy + Math.sin(sa + 0.09) * sl);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+    // Rising embers: seeded sparks climbing out of the flames, time-driven
+    // (fixed time in staged shots = a fixed frame).
+    for (let i = 0; i < 9; i += 1) {
+      const ex = sx + (hash2(i, 5) - 0.5) * 56;
+      const rise = ((time * (24 + hash2(i, 9) * 18) + hash2(i, 13) * 90) % 110);
+      const ey = sy - 10 - rise;
+      ctx.globalAlpha = (1 - rise / 110) * 0.85;
+      ctx.fillStyle = 'rgba(255, 170, 60, 0.8)';
+      ctx.beginPath(); ctx.arc(ex + Math.sin(time * 3 + i * 2.2) * 5, ey, 2 + hash2(i, 17) * 1.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
     // Logs + flames.
     ctx.strokeStyle = '#3A2410';
     ctx.lineWidth = 7;
@@ -362,7 +581,7 @@ function drawFire(ctx, cam, fire, time, light, hideLabel) {
     ctx.fillStyle = 'rgba(12, 9, 7, 0.8)';
     ctx.fillRect(sx - 42, sy - 92, 84, 12);
     ctx.fillStyle = fire.lit ? '#FF7A1A' : '#555';
-    ctx.fillRect(sx - 40, sy - 90, 80 * (fire.fuel / 100), 8);
+    ctx.fillRect(sx - 40, sy - 90, 80 * (fire.fuel / FIRE.fuelMax), 8);
     ctx.fillStyle = '#FFF';
     ctx.font = 'bold 11px Arial, sans-serif';
     ctx.textAlign = 'center';
@@ -529,6 +748,13 @@ function drawWraith(ctx, cam, w, time) {
       ctx.beginPath(); ctx.arc(Math.cos(ea) * (br + 10 + i * 6), -br - 24 - i * 12 + Math.sin(ea) * 4, 2.5, 0, Math.PI * 2); ctx.fill();
     }
   }
+  // Hit flash: a white blink over the body the instant a hit lands.
+  if (w.hurtFlash > 0) {
+    ctx.globalAlpha = Math.min(1, w.hurtFlash * 3);
+    ctx.fillStyle = '#FFF';
+    ctx.beginPath(); ctx.arc(0, 0, br, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   // Telegraph: red ring while winding up an attack.
   if (w.windup > 0) {
     ctx.strokeStyle = `rgba(255, 42, 26, ${0.5 + 0.5 * Math.sin(time * 18)})`;
@@ -638,6 +864,54 @@ function drawEmbers(ctx, cam, world) {
   ctx.restore();
 }
 
+// Feedback floaters: rising texts from game state (see main.js onEvent) —
+// every action's number is visible for ~1.2 s, then ages out deterministically.
+function drawFloaters(ctx, cam, game) {
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 18px Arial, sans-serif';
+  for (const f of game.floaters) {
+    const sx = f.x - cam.x;
+    const sy = f.y - cam.y - (1 - f.t / f.max) * 42;
+    ctx.globalAlpha = Math.min(1, f.t / 0.4);
+    ctx.strokeStyle = 'rgba(12, 9, 7, 0.9)';
+    ctx.lineWidth = 4;
+    ctx.strokeText(f.text, sx, sy);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, sx, sy);
+  }
+  ctx.restore();
+}
+
+// Chop impact: wood chips + a starburst at the swing's contact moment, so
+// the gather action reads frozen in a still frame. Driven by player.swing
+// and time — both fixed in staged shots, so the frame stays deterministic.
+function drawChopFx(ctx, cam, player, time) {
+  if (player.swing <= 0.45 || !player.chopTarget) return;
+  const n = player.chopTarget;
+  const sx = n.x - cam.x; const sy = n.y - cam.y;
+  if (sx < -60 || sx > VIEW.width + 60 || sy < -60 || sy > VIEW.height + 60) return;
+  const prog = 1 - player.swing;
+  ctx.save();
+  const burstA = prog < 0.3 ? prog / 0.3 : prog > 0.75 ? Math.max(0, (1 - prog) / 0.25) : 1;
+  ctx.strokeStyle = `rgba(255, 210, 63, ${burstA * 0.9})`;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i / 4) * Math.PI + 0.4;
+    ctx.beginPath();
+    ctx.moveTo(sx + Math.cos(a) * 8, sy + Math.sin(a) * 8);
+    ctx.lineTo(sx + Math.cos(a) * (18 + prog * 10), sy + Math.sin(a) * (18 + prog * 10));
+    ctx.stroke();
+  }
+  for (let i = 0; i < 5; i += 1) {
+    const a = (i / 5) * Math.PI * 2 + 0.7;
+    const d = 10 + prog * 30 + hash2(i, 3) * 8;
+    ctx.fillStyle = i % 2 ? '#C89B5A' : '#8A6A3A';
+    ctx.beginPath(); ctx.arc(sx + Math.cos(a) * d, sy + Math.sin(a) * d * 0.7, 3, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
 function bar(ctx, x, y, w, h, frac, color, label) {
   ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
   ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
@@ -683,11 +957,11 @@ export function drawHUD(ctx, game) {
   const bx = 20; const by = VIEW.height - 96;
   ctx.fillStyle = PALETTE.hudBg;
   ctx.fillRect(bx - 8, by - 8, 330, 84);
-  bar(ctx, bx, by, 300, 18, player.health / 100, '#D94F4F', `❤ ${Math.round(player.health)}`);
-  bar(ctx, bx, by + 24, 300, 18, player.hunger / 100, '#E8A33D', `LAPAR ${Math.round(player.hunger)}`);
-  bar(ctx, bx, by + 48, 300, 12, player.stamina / 100, '#7A8B5A', 'STAMINA');
-  // Bottom-right: inventory, 8 slots.
-  const slots = ['wood', 'stone', 'berry', 'fiber', 'mushroom', 'cooked', 'spear', 'torch'];
+  bar(ctx, bx, by, 300, 18, player.health / PLAYER.maxHealth, '#D94F4F', `❤ ${Math.round(player.health)}`);
+  bar(ctx, bx, by + 24, 300, 18, player.hunger / PLAYER.maxHunger, '#E8A33D', `LAPAR ${Math.round(player.hunger)}`);
+  bar(ctx, bx, by + 48, 300, 12, player.stamina / PLAYER.maxStamina, '#7A8B5A', 'STAMINA');
+  // Bottom-right: inventory, 8 slots — same list as player.slots (SLOT_IDS).
+  const slots = SLOT_IDS;
   const ix = VIEW.width - 20 - slots.length * 62;
   const iy = VIEW.height - 76;
   ctx.fillStyle = PALETTE.hudBg;
@@ -721,13 +995,16 @@ export function drawBanner(ctx, text, sub) {
   if (!text) return;
   ctx.save();
   ctx.textAlign = 'center';
+  // The font MUST be set before measuring: measuring with the previous
+  // font (HUD 20px) made the dark backing too narrow and the 44px title
+  // overflowed it on both sides (V2 bug, visible in every banner shot).
+  ctx.font = 'bold 44px Arial, sans-serif';
   ctx.fillStyle = 'rgba(12, 9, 7, 0.72)';
   const w = ctx.measureText(text).width + 80;
   ctx.fillRect(VIEW.width / 2 - w / 2 - 40, 96, w + 80, sub ? 96 : 66);
   ctx.fillStyle = '#FF7A1A';
   ctx.fillRect(VIEW.width / 2 - w / 2 - 40, 96, w + 80, 4);
   ctx.fillStyle = '#FFF';
-  ctx.font = 'bold 44px Arial, sans-serif';
   ctx.fillText(text, VIEW.width / 2, 140);
   if (sub) {
     ctx.font = 'bold 20px Arial, sans-serif';
@@ -741,10 +1018,10 @@ export function drawCraftMenu(ctx, game) {
   const { player } = game;
   ctx.save();
   ctx.fillStyle = 'rgba(12, 9, 7, 0.88)';
-  ctx.fillRect(700, 130, 560, 380);
+  ctx.fillRect(700, 130, 560, 400);
   ctx.strokeStyle = '#FF7A1A';
   ctx.lineWidth = 3;
-  ctx.strokeRect(700, 130, 560, 380);
+  ctx.strokeRect(700, 130, 560, 400);
   ctx.fillStyle = '#FFF';
   ctx.font = 'bold 28px Arial, sans-serif';
   ctx.textAlign = 'center';
@@ -754,7 +1031,7 @@ export function drawCraftMenu(ctx, game) {
   for (let i = 0; i < RECIPES.length; i += 1) {
     const r = RECIPES[i];
     const need = Object.entries(r.need).map(([k, n]) => `${n} ${ITEMS[k].name}`).join(' + ');
-    const have = RECIPES[i] && game && canCraftLocal(player, r);
+    const have = RECIPES[i] && game && canCraft(player, r);
     ctx.fillStyle = have ? '#FFD23F' : '#8A8378';
     ctx.font = 'bold 22px Arial, sans-serif';
     ctx.fillText(`${i + 4}. ${r.name}`, 730, y);
@@ -771,14 +1048,9 @@ export function drawCraftMenu(ctx, game) {
   ctx.fillStyle = '#BFD4E6';
   ctx.font = '16px Arial, sans-serif';
   ctx.fillText('Kayu untuk api ATAU tombak — pilih dengan bijak.', 730, y + 6);
+  ctx.fillStyle = '#FFD23F';
+  ctx.fillText('Tekan 4–7 untuk membuat resep.', 730, y + 28);
   ctx.restore();
-}
-
-function canCraftLocal(player, recipe) {
-  for (const [item, count] of Object.entries(recipe.need)) {
-    if ((player.inventory[item] || 0) < count) return false;
-  }
-  return true;
 }
 
 export function drawTitle(ctx, game) {
@@ -823,8 +1095,16 @@ export function drawGameOver(ctx, game) {
 export function render(ctx, game) {
   const { world, player, enemies } = game;
   const cam = cameraFor(player);
+  // Impact shake: a small deterministic offset while the hurt flash decays
+  // (time-driven, so staged shots — hurtFlash 0 — render exactly as before).
+  if (player.hurtFlash > 0) {
+    const sh = player.hurtFlash * 7;
+    cam.x += Math.sin(world.time * 41) * sh;
+    cam.y += Math.cos(world.time * 37) * sh;
+  }
   const light = daylight(world.time);
   drawGround(ctx, cam, world, light, world.fire);
+  drawSky(ctx, light, world.time);
   drawVolcano(ctx, cam, light, world.time);
   const sorted = [...world.nodes].sort((a, b) => a.y - b.y);
   for (const n of sorted) drawNode(ctx, cam, n, light, world.time, world.fire);
@@ -845,8 +1125,10 @@ export function render(ctx, game) {
     { y: player.y, draw: () => drawPlayer(ctx, cam, player, world.time) },
   ].sort((a, b) => a.y - b.y);
   for (const a of actors) a.draw();
+  drawChopFx(ctx, cam, player, world.time);
   drawDarkness(ctx, cam, world, player, light);
   drawNightGlows(ctx, cam, game);
+  drawFloaters(ctx, cam, game);
   drawHUD(ctx, game);
   if (game.banner) drawBanner(ctx, game.banner.text, game.banner.sub);
   if (game.craftOpen) drawCraftMenu(ctx, game);
