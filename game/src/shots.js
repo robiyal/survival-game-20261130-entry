@@ -132,6 +132,9 @@ export function stageShot(name, game) {
   addItem(game.player, 'berry', 4);
   game.player.x = game.world.fire.x + 30;
   game.player.y = game.world.fire.y + 130;
+  placeTwoFences(game); // the fence line that held the night, still standing at dawn
+  game.player.x = game.world.fire.x + 30;
+  game.player.y = game.world.fire.y + 130;
   ringWraiths(game, 3);
   for (const w of game.enemies) w.burning = 2.5; // dawn burns them where they stand
   game.showBanner('FAJAR — PANEN BONUS +6', 'Malam 2 selamat · Wraith terbakar · Kesehatan pulih', 999);
