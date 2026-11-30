@@ -49,10 +49,28 @@ function stockForNight(game) {
 
 function ringWraiths(game, count) {
   const { world } = game;
+  // Hand-picked angles (not evenly spaced): an even ring hides one wraith
+  // behind the top HUD bar. These three land right, left and below-centre —
+  // all in frame, clear of the banner above and the HUD below.
+  const angles = [0.5, 2.6, 1.57];
   for (let i = 0; i < count; i += 1) {
-    const a = (i / count) * Math.PI * 2 + 0.5;
+    const a = angles[i % angles.length];
     const r = FIRE.lightRadius - 10; // at the firelight's edge, half-lit and readable
     game.enemies.push(createWraith(world.fire.x + Math.cos(a) * r, world.fire.y + Math.sin(a) * r, false));
+  }
+}
+
+// Dawn burn staging: three wraiths placed close in (radius 180, inside the
+// firelight) at hand-picked angles, so all three land in the lower-middle
+// band of the frame — clear of the banner above and the HUD below, one of
+// them right at the fence line that held the night.
+function placeBurningWraiths(game) {
+  const { world } = game;
+  const angles = [0.5, 1.9, 3.0];
+  for (const a of angles) {
+    const w = createWraith(world.fire.x + Math.cos(a) * 180, world.fire.y + Math.sin(a) * 180, false);
+    w.burning = 2.5;
+    game.enemies.push(w);
   }
 }
 
@@ -101,6 +119,12 @@ export function stageShot(name, game) {
       game.player.swing = 0.8;
       game.player.facing = 1;
     }
+    // A scout wraith lurks at the forest edge, upper-left of the player —
+    // glowing blue eyes in the tree shadow, ember trail behind it. Staging
+    // only: the game never steps after staging, so it stays exactly here.
+    const scout = createWraith(game.player.x - 380, game.player.y - 250, false);
+    scout.scout = true;
+    game.enemies.push(scout);
     return 'play';
   }
   if (name === 'craft') {
@@ -118,6 +142,12 @@ export function stageShot(name, game) {
     game.player.x = game.world.fire.x + 200; // right of the fire: player + fire stay left of the menu
     game.player.y = game.world.fire.y + 120;
     game.craftOpen = true;
+    // One wraith presses the firelight's edge, left of the fire — winding up
+    // its attack (red eyes + telegraph ring), so the threat is alive in the
+    // still frame. Staging only; nothing steps after staging.
+    const lurker = createWraith(game.world.fire.x - 235, game.world.fire.y + 60, false);
+    lurker.windup = 0.3;
+    game.enemies.push(lurker);
     return 'play';
   }
   // dawn
@@ -135,8 +165,7 @@ export function stageShot(name, game) {
   placeTwoFences(game); // the fence line that held the night, still standing at dawn
   game.player.x = game.world.fire.x + 30;
   game.player.y = game.world.fire.y + 130;
-  ringWraiths(game, 3);
-  for (const w of game.enemies) w.burning = 2.5; // dawn burns them where they stand
+  placeBurningWraiths(game); // three wraiths burning in the open, not at the dark edge
   game.showBanner('FAJAR — PANEN BONUS +6', 'Malam 2 selamat · Wraith terbakar · Kesehatan pulih', 999);
   return 'play';
 }
