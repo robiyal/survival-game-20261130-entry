@@ -117,7 +117,7 @@ export function placeTrap(world, x, y) {
 }
 
 export function feedFire(world, wood) {
-  world.fire.fuel = Math.min(100, world.fire.fuel + wood * 22);
+  world.fire.fuel = Math.min(FIRE.fuelMax, world.fire.fuel + wood * 22);
   world.fire.lit = true;
 }
 
@@ -125,8 +125,9 @@ export function stepWorld(world, dt) {
   world.time += dt;
   if (world.time >= DAY_LENGTH) {
     world.time -= DAY_LENGTH;
-    // A new dawn begins only after a night was survived; the night counter
-    // advances when dusk ends and the wraiths arrive (see enemies.js).
+    // The night counter advances at dawn in main.js stepGame
+    // (phase day && prevPhase night); the wave spawns at the dusk→night
+    // transition, also in main.js — not here.
   }
   // The fire eats fuel; a starved fire goes out and the dark closes in.
   if (world.fire.lit) {
