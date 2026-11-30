@@ -1,6 +1,6 @@
 // The survivor: movement, gathering, hunger, health, stamina and the 8-slot
 // inventory. Every point of damage and every berry passes through here.
-import { PLAYER, INVENTORY_SLOTS, FIRE } from './config.js';
+import { PLAYER, SLOT_IDS, FIRE, WORLD, ISLAND_PLAY_RADIUS } from './config.js';
 import { nodesNear, harvestNode, placeFence, placeTrap, feedFire } from './world.js';
 
 export function createPlayer(x, y) {
@@ -8,11 +8,11 @@ export function createPlayer(x, y) {
     x, y,
     vx: 0, vy: 0,
     facing: 1, // 1 right, -1 left
-    health: 100,
+    health: PLAYER.maxHealth,
     hunger: 92,
-    stamina: 100,
+    stamina: PLAYER.maxStamina,
     inventory: { wood: 0, stone: 0, berry: 0, fiber: 0, mushroom: 0, cooked: 0 },
-    slots: ['wood', 'stone', 'berry', 'fiber', 'mushroom', 'cooked', 'spear', 'torch'],
+    slots: [...SLOT_IDS],
     hasSpear: false,
     hasTorch: false,
     selected: 0,
@@ -46,21 +46,21 @@ export function takeItem(player, item, count) {
 export function eat(player, item) {
   if (item === 'berry') {
     if (!takeItem(player, 'berry', 1)) return false;
-    player.hunger = Math.min(100, player.hunger + 12);
+    player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 12);
     player.eating = 0.6;
     return true;
   }
   if (item === 'mushroom') {
     if (!takeItem(player, 'mushroom', 1)) return false;
-    player.hunger = Math.min(100, player.hunger + 8);
+    player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 8);
     player.health = Math.max(1, player.health - 4); // raw mushroom: filling, slightly risky
     player.eating = 0.6;
     return true;
   }
   if (item === 'cooked') {
     if (!takeItem(player, 'cooked', 1)) return false;
-    player.hunger = Math.min(100, player.hunger + 34);
-    player.health = Math.min(100, player.health + 10);
+    player.hunger = Math.min(PLAYER.maxHunger, player.hunger + 34);
+    player.health = Math.min(PLAYER.maxHealth, player.health + 10);
     player.eating = 0.6;
     return true;
   }
@@ -91,17 +91,20 @@ export function stepPlayer(player, world, input, dt, onEvent) {
     player.steps += speed * dt;
     player.stamina = Math.max(0, player.stamina - (input.run ? 9 : 2) * dt);
   } else {
-    player.stamina = Math.min(100, player.stamina + 14 * dt);
+    player.stamina = Math.min(PLAYER.maxStamina, player.stamina + 14 * dt);
   }
   // Stay on the island.
-  const cx = 1200; const cy = 900;
+  const cx = WORLD.width / 2; const cy = WORLD.height / 2;
   const d = Math.hypot(player.x - cx, player.y - cy);
-  if (d > 960) {
-    player.x = cx + ((player.x - cx) / d) * 960;
-    player.y = cy + ((player.y - cy) / d) * 960;
+  if (d > ISLAND_PLAY_RADIUS) {
+    player.x = cx + ((player.x - cx) / d) * ISLAND_PLAY_RADIUS;
+    player.y = cy + ((player.y - cy) / d) * ISLAND_PLAY_RADIUS;
   }
   // Hunger drains; starving drains health.
-  player.hunger = Math.max(0, player.hunger - 0.55 * dt);
+  // Was 0.55/s: net −31.5 hunger/cycle after the +18 dawn heal, so a player
+  // who never ate finished 3 nights at 61 HP. At 0.8/s the net is −62/cycle
+  // and hunger hits 0 mid-cycle-2 without food — eating becomes a decision.
+  player.hunger = Math.max(0, player.hunger - PLAYER.hungerDrainPerSecond * dt);
   if (player.hunger <= 0) player.health = Math.max(0, player.health - 1.6 * dt);
   if (player.health <= 0) { player.health = 0; player.dead = true; }
   if (player.hurtFlash > 0) player.hurtFlash -= dt;
@@ -131,13 +134,17 @@ export function stepPlayer(player, world, input, dt, onEvent) {
     }
   }
   // E: interact — feed the fire with wood, or cook at a lit fire.
+  // One press = one feed attempt, even on a lagged frame: interact is
+  // consumed here so a 6-substep frame cannot eat 6 wood for one press
+  // (F-03 — at 60 fps this is identical, one substep per press).
   if (input.interact) {
-    const nearFire = Math.hypot(player.x - world.fire.x, player.y - world.fire.y) < 150;
+    const nearFire = Math.hypot(player.x - world.fire.x, player.y - world.fire.y) < FIRE.interactRadius;
     if (nearFire && player.inventory.wood > 0 && world.fire.fuel < 90) {
       takeItem(player, 'wood', 1);
       feedFire(world, 1);
       onEvent({ type: 'feed' });
     }
+    input.interact = false;
   }
   // 1-4: eat from the inventory (berry / mushroom / cooked).
   if (input.eatSlot) {
@@ -160,5 +167,10 @@ export function buildTrap(player, world) {
   if ((player.inventory.wood || 0) < 1 || (player.inventory.stone || 0) < 2) return false;
   takeItem(player, 'wood', 1);
   takeItem(player, 'stone', 2);
-  return placeTrap(world, player.x + player.facing * 70, player.y);
+  if (!placeTrap(world, player.x + player.facing * 70, player.y)) {
+    addItem(player, 'wood', 1); // placement failed — refund (same pattern as buildFence)
+    addItem(player, 'stone', 2);
+    return false;
+  }
+  return true;
 }
