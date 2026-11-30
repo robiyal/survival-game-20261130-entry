@@ -1,7 +1,7 @@
 // Crafting: the fire economy. Wood and stone become tools, tools become safety,
 // safety buys the daylight to gather more. Every recipe spends one resource to
 // save another — that trade is the game's depth.
-import { RECIPES } from './config.js';
+import { RECIPES, FIRE } from './config.js';
 import { takeItem, addItem } from './player.js';
 import { buildFence, buildTrap } from './player.js';
 
@@ -35,7 +35,7 @@ export function craft(player, world, recipeId) {
 
 // Cooking at a lit fire: raw food in, a real meal out. Only beside the flames.
 export function cookAtFire(player, world) {
-  const nearFire = Math.hypot(player.x - world.fire.x, player.y - world.fire.y) < 150;
+  const nearFire = Math.hypot(player.x - world.fire.x, player.y - world.fire.y) < FIRE.interactRadius;
   if (!nearFire || !world.fire.lit) return false;
   if ((player.inventory.berry || 0) > 0 && takeItem(player, 'berry', 1)) {
     addItem(player, 'cooked', 1);
