@@ -1,6 +1,7 @@
 // The night threat: wraiths that hunt outside the firelight, telegraph their
 // attacks, and burn when dawn breaks. The brute is the night-3 escalation.
 import { WRAITH, BRUTE, FIRE, SCORE } from './config.js';
+import { nightWave } from './world.js';
 import { makeRng } from './random.js';
 
 export function createWraith(x, y, brute) {
@@ -14,15 +15,17 @@ export function createWraith(x, y, brute) {
     windup: 0, // >0 while telegraphing an attack
     cooldown: 0,
     burning: 0, // seconds left of dawn burn
+    hurtFlash: 0, // white hit-flash, decays in step (feedback bundle)
     dead: false,
     phase: ((x * 0.37 + y * 0.73) % (Math.PI * 2)), // deterministic weave offset
   };
 }
 
 export function spawnNightWave(world, enemies, night, rng) {
-  const wave = night === 1 ? { wraiths: 2, brutes: 0 }
-    : night === 2 ? { wraiths: 4, brutes: 0 }
-    : { wraiths: 6, brutes: 1 };
+  // The canonical wave table lives in config (NIGHT_WAVES via nightWave) —
+  // never hardcode the counts here, or a balance edit in config.js silently
+  // does nothing (F-05). Identical output for every reachable night.
+  const wave = nightWave(Math.max(1, night));
   const cx = world.fire.x; const cy = world.fire.y;
   for (let i = 0; i < wave.wraiths; i += 1) {
     const a = (i / wave.wraiths) * Math.PI * 2 + rng() * 0.6;
@@ -42,13 +45,14 @@ export function stepEnemies(enemies, world, player, dt, onEvent) {
   for (const e of enemies) {
     if (e.dead) continue;
     if (e.cooldown > 0) e.cooldown -= dt;
+    if (e.hurtFlash > 0) e.hurtFlash -= dt;
     // Dawn burns wraiths where they stand.
     if (e.burning > 0) {
       e.burning -= dt;
       e.hp -= 55 * dt;
       if (e.hp <= 0) {
         e.dead = true;
-        onEvent({ type: 'wraithBurned', brute: e.brute });
+        onEvent({ type: 'wraithBurned', brute: e.brute, x: e.x, y: e.y });
       }
       continue;
     }
@@ -75,13 +79,17 @@ export function stepEnemies(enemies, world, player, dt, onEvent) {
       if (t.armed && Math.hypot(e.x - t.x, e.y - t.y) < e.radius + 18) {
         t.armed = false;
         e.hp -= 45;
+        e.hurtFlash = 0.25;
         onEvent({ type: 'trap', x: t.x, y: t.y });
-        if (e.hp <= 0) { e.dead = true; onEvent({ type: 'wraithSlain', brute: e.brute }); }
+        if (e.hp <= 0) { e.dead = true; onEvent({ type: 'wraithSlain', brute: e.brute, score: e.brute ? SCORE.bruteSlain : SCORE.wraithSlain, x: e.x, y: e.y }); }
       }
     }
     if (e.dead) continue;
-    // Firelight repels: inside the lit circle a wraith backs away.
-    if (fireLit && distFire < FIRE.lightRadius) {
+    // Firelight repels: inside the lit circle a wraith backs away — but the
+    // brute does NOT fear the fire (R1). It is the one enemy that can reach a
+    // player standing at the hearth, so "stand at the fire forever" is no
+    // longer a dominant no-counter meta. Fences still block brutes (below).
+    if (fireLit && !e.brute && distFire < FIRE.lightRadius) {
       const away = Math.atan2(e.y - fire.y, e.x - fire.x);
       e.x += Math.cos(away) * e.speed * 0.8 * dt;
       e.y += Math.sin(away) * e.speed * 0.8 * dt;
@@ -120,13 +128,14 @@ export function damageEnemiesAt(enemies, x, y, radius, damage, onEvent) {
     if (e.dead) continue;
     if (Math.hypot(e.x - x, e.y - y) < radius + e.radius) {
       e.hp -= damage;
+      e.hurtFlash = 0.25;
       // A hit knocks the wraith back out of the firelight's edge.
       const ang = Math.atan2(e.y - y, e.x - x);
       e.x += Math.cos(ang) * 26;
       e.y += Math.sin(ang) * 26;
       if (e.hp <= 0) {
         e.dead = true;
-        onEvent({ type: 'wraithSlain', brute: e.brute, score: e.brute ? SCORE.bruteSlain : SCORE.wraithSlain });
+        onEvent({ type: 'wraithSlain', brute: e.brute, score: e.brute ? SCORE.bruteSlain : SCORE.wraithSlain, x: e.x, y: e.y });
       } else {
         onEvent({ type: 'wraithHit', x: e.x, y: e.y });
       }
