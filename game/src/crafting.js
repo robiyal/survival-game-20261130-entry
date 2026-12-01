@@ -1,8 +1,8 @@
 // Crafting: the fire economy. Wood and stone become tools, tools become safety,
 // safety buys the daylight to gather more. Every recipe spends one resource to
 // save another — that trade is the game's depth.
-import { RECIPES, FIRE } from './config.js';
-import { takeItem, addItem } from './player.js';
+import { RECIPES } from './config.js';
+import { takeItem, startCook } from './player.js';
 import { buildFence, buildTrap } from './player.js';
 
 export function recipeById(id) {
@@ -34,16 +34,10 @@ export function craft(player, world, recipeId) {
 }
 
 // Cooking at a lit fire: raw food in, a real meal out. Only beside the flames.
+// Since M-3 this STARTS a 2.0 s channel (see startCook in player.js) —
+// cookAtFire returns true when a channel starts, false while one is already
+// running or when there is nothing to cook. The meal lands when the channel
+// finishes in stepPlayer; walking away cancels it with a refund.
 export function cookAtFire(player, world) {
-  const nearFire = Math.hypot(player.x - world.fire.x, player.y - world.fire.y) < FIRE.interactRadius;
-  if (!nearFire || !world.fire.lit) return false;
-  if ((player.inventory.berry || 0) > 0 && takeItem(player, 'berry', 1)) {
-    addItem(player, 'cooked', 1);
-    return true;
-  }
-  if ((player.inventory.mushroom || 0) > 0 && takeItem(player, 'mushroom', 1)) {
-    addItem(player, 'cooked', 2);
-    return true;
-  }
-  return false;
+  return startCook(player, world);
 }
