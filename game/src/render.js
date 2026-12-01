@@ -39,7 +39,9 @@ function drawSky(ctx, light, time) {
     g.addColorStop(0.7, '#A8BFCB');
     g.addColorStop(1, '#C9D6DE');
     bottom = '#C9D6DE';
-    disc = { x: 1050, y: 92, r: 30, core: '#F2E8C8', glow: 'rgba(242, 232, 200, 0.35)' };
+    // V4: matahari siang diperkuat — core lebih terang + glow lebih kuat,
+    // supaya cakram tidak hilang di langit pucat pada 300px.
+    disc = { x: 1050, y: 92, r: 34, core: '#FFF6D8', glow: 'rgba(255, 240, 180, 0.6)' };
   } else if (phase === 'dusk') {
     g.addColorStop(0, '#3A3040');
     g.addColorStop(0.6, '#8A4A34');
@@ -149,6 +151,31 @@ function drawVolcano(ctx, cam, light, time) {
   ctx.lineTo(vx + 60 * s, vy - 130 * s);
   ctx.lineTo(vx + 420 * s, vy + 210 * s);
   ctx.closePath(); ctx.fill();
+  // V4: rim hangat pada kerucut di malam hari — tanpa ini kerucut #2A2018
+  // di langit #0B0F1A punya kontras ~nol dan volcano hilang total di cover.
+  if (light < 0.5) {
+    ctx.strokeStyle = 'rgba(255, 150, 60, 0.55)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(vx + 60 * s, vy - 130 * s);
+    ctx.lineTo(vx + 420 * s, vy + 210 * s);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 122, 26, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(vx - 90 * s, vy - 130 * s);
+    ctx.lineTo(vx - 420 * s, vy + 210 * s);
+    ctx.stroke();
+    // Warm wash on the right slope, stronger at night so the cone keeps a
+    // lit side against the dark sky.
+    ctx.fillStyle = 'rgba(255, 122, 26, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(vx + 60 * s, vy - 130 * s);
+    ctx.lineTo(vx + 200 * s, vy + 60 * s);
+    ctx.lineTo(vx + 420 * s, vy + 210 * s);
+    ctx.lineTo(vx + 180 * s, vy + 210 * s);
+    ctx.closePath(); ctx.fill();
+  }
   // Layered ridges on the cone: a dark facet on the left, a warm wash right.
   ctx.fillStyle = 'rgba(26, 21, 18, 0.45)';
   ctx.beginPath();
@@ -222,18 +249,21 @@ function drawVolcano(ctx, cam, light, time) {
     ctx.lineTo(tx + 12 * s, vy - 128 * s);
     ctx.closePath(); ctx.fill();
   }
-  ctx.strokeStyle = `rgba(255, 150, 60, ${0.7 + light * 0.2})`;
-  ctx.lineWidth = 4;
+  // V4: lava glow diperkuat di malam — crater glow lebih besar + lebih
+  // terang saat light rendah, supaya volcano terbaca dari kegelapan cover.
+  const nightGlow = light < 0.5 ? 1.45 : 1;
+  ctx.strokeStyle = `rgba(255, 150, 60, ${0.85 + light * 0.1})`;
+  ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.moveTo(vx + 30 * s, vy - 108 * s);
   ctx.quadraticCurveTo(vx + 60 * s, vy - 40 * s, vx + 90 * s, vy + 60 * s);
   ctx.stroke();
-  const glow = ctx.createRadialGradient(vx - 15 * s, vy - 108 * s, 2, vx - 15 * s, vy - 108 * s, 84 * s);
-  glow.addColorStop(0, `rgba(255, 190, 90, ${0.75 + light * 0.15})`);
-  glow.addColorStop(0.35, `rgba(255, 122, 26, ${0.55 + light * 0.25})`);
+  const glow = ctx.createRadialGradient(vx - 15 * s, vy - 108 * s, 2, vx - 15 * s, vy - 108 * s, 110 * s * nightGlow);
+  glow.addColorStop(0, `rgba(255, 190, 90, ${light < 0.5 ? 0.95 : 0.75 + light * 0.15})`);
+  glow.addColorStop(0.35, `rgba(255, 122, 26, ${light < 0.5 ? 0.8 : 0.55 + light * 0.25})`);
   glow.addColorStop(1, 'rgba(255, 122, 26, 0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(vx - 100 * s, vy - 190 * s, 200 * s, 170 * s);
+  ctx.fillRect(vx - 140 * s, vy - 220 * s, 280 * s, 200 * s);
   // Lava flows: three trickles down the slope, the middle one brightest.
   const flows = [
     { x0: -15, x1: -70, w: 5, a: 0.85 },
@@ -241,8 +271,9 @@ function drawVolcano(ctx, cam, light, time) {
     { x0: -34, x1: -130, w: 2.5, a: 0.4 },
   ];
   for (const f of flows) {
-    ctx.strokeStyle = `rgba(255, 122, 26, ${f.a * (0.6 + light * 0.4)})`;
-    ctx.lineWidth = f.w;
+    // V4: lava flows tetap terang di malam (dulu alpha jatuh bersama light).
+    ctx.strokeStyle = `rgba(255, 122, 26, ${f.a * (0.85 + light * 0.15)})`;
+    ctx.lineWidth = f.w + (light < 0.5 ? 1 : 0);
     ctx.beginPath();
     ctx.moveTo(vx + f.x0 * s, vy - 96 * s);
     ctx.quadraticCurveTo(vx + ((f.x0 + f.x1) / 2) * s, vy + 20 * s, vx + f.x1 * s, vy + 120 * s);
@@ -416,27 +447,79 @@ function drawNode(ctx, cam, node, light, time, fire) {
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(sx - 4, sy - 8); ctx.lineTo(sx - 5, sy + 48); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(sx + 4, sy - 8); ctx.lineTo(sx + 3, sy + 48); ctx.stroke();
-    ctx.fillStyle = light > 0.5 ? '#5C7038' : '#3A4A26';
-    ctx.beginPath(); ctx.arc(sx + sway, sy - 52, 46, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = light > 0.5 ? '#7A8B5A' : '#4A5A30';
-    ctx.beginPath(); ctx.arc(sx - 18 + sway, sy - 34, 30, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(sx + 20 + sway, sy - 36, 28, 0, Math.PI * 2); ctx.fill();
-    // Leaf texture: darker cluster dots, placed by the node's own sway seed.
-    ctx.fillStyle = light > 0.5 ? 'rgba(92, 112, 56, 0.8)' : 'rgba(42, 52, 28, 0.8)';
-    for (let i = 0; i < 5; i += 1) {
-      const a = node.sway + i * 1.9;
-      ctx.beginPath(); ctx.arc(sx + Math.cos(a) * 26, sy - 44 + Math.sin(a) * 18, 5, 0, Math.PI * 2); ctx.fill();
-    }
-    // Warm rim on the fire-facing canopy edge; cool moon rim opposite.
-    if (rimA > 0.06) {
-      ctx.strokeStyle = `rgba(255, 150, 60, ${rimA})`;
-      ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.arc(sx + sway, sy - 52, 46, rimAng - 0.8, rimAng + 0.8); ctx.stroke();
-    }
-    if (light < 0.5) {
-      ctx.strokeStyle = 'rgba(191, 212, 230, 0.28)';
+    // V4: 3 varian siluet pohon dari seed node yang sudah ada (node.sway,
+    // deterministik) — oak bulat / pinus segitiga / batang mati. Sebelumnya
+    // semua pohon satu stempel 3-lingkaran yang sama.
+    const variant = Math.floor(node.sway / (Math.PI * 2 / 3)) % 3;
+    const leaf = light > 0.5 ? '#5C7038' : '#3A4A26';
+    const leafHi = light > 0.5 ? '#7A8B5A' : '#4A5A30';
+    if (variant === 0) {
+      // Oak: round canopy, as before.
+      ctx.fillStyle = leaf;
+      ctx.beginPath(); ctx.arc(sx + sway, sy - 52, 46, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = leafHi;
+      ctx.beginPath(); ctx.arc(sx - 18 + sway, sy - 34, 30, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx + 20 + sway, sy - 36, 28, 0, Math.PI * 2); ctx.fill();
+      // Leaf texture: darker cluster dots, placed by the node's own sway seed.
+      ctx.fillStyle = light > 0.5 ? 'rgba(92, 112, 56, 0.8)' : 'rgba(42, 52, 28, 0.8)';
+      for (let i = 0; i < 5; i += 1) {
+        const a = node.sway + i * 1.9;
+        ctx.beginPath(); ctx.arc(sx + Math.cos(a) * 26, sy - 44 + Math.sin(a) * 18, 5, 0, Math.PI * 2); ctx.fill();
+      }
+      // Warm rim on the fire-facing canopy edge; cool moon rim opposite.
+      if (rimA > 0.06) {
+        ctx.strokeStyle = `rgba(255, 150, 60, ${rimA})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(sx + sway, sy - 52, 46, rimAng - 0.8, rimAng + 0.8); ctx.stroke();
+      }
+      if (light < 0.5) {
+        ctx.strokeStyle = 'rgba(191, 212, 230, 0.28)';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(sx + sway, sy - 52, 46, rimAng + Math.PI - 0.7, rimAng + Math.PI + 0.7); ctx.stroke();
+      }
+    } else if (variant === 1) {
+      // Pine: three stacked triangles, narrower and taller than the oak.
+      ctx.fillStyle = leaf;
+      const tiers = [
+        { y: -30, w: 62, h: 34 },
+        { y: -62, w: 48, h: 32 },
+        { y: -92, w: 32, h: 30 },
+      ];
+      for (const t of tiers) {
+        ctx.beginPath();
+        ctx.moveTo(sx + sway, sy + t.y - t.h);
+        ctx.lineTo(sx + sway - t.w / 2, sy + t.y);
+        ctx.lineTo(sx + sway + t.w / 2, sy + t.y);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = leafHi;
+      ctx.beginPath();
+      ctx.moveTo(sx + sway, sy - 122);
+      ctx.lineTo(sx + sway - 16, sy - 92);
+      ctx.lineTo(sx + sway + 16, sy - 92);
+      ctx.closePath(); ctx.fill();
+      if (rimA > 0.06) {
+        ctx.strokeStyle = `rgba(255, 150, 60, ${rimA})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(sx + sway, sy - 122);
+        ctx.lineTo(sx + sway + 31, sy - 30);
+        ctx.stroke();
+      }
+    } else {
+      // Dead trunk: bare branches, no canopy — a third silhouette entirely.
+      ctx.strokeStyle = '#4A3626';
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(sx, sy - 10); ctx.lineTo(sx - 4, sy - 52); ctx.stroke();
       ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(sx + sway, sy - 52, 46, rimAng + Math.PI - 0.7, rimAng + Math.PI + 0.7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sx - 2, sy - 40); ctx.lineTo(sx - 26, sy - 66); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sx - 2, sy - 48); ctx.lineTo(sx + 22, sy - 78); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sx - 3, sy - 30); ctx.lineTo(sx + 18, sy - 52); ctx.stroke();
+      if (rimA > 0.06) {
+        ctx.strokeStyle = `rgba(255, 150, 60, ${rimA})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(sx, sy - 10); ctx.lineTo(sx - 4, sy - 52); ctx.stroke();
+      }
     }
     if (node.hp < 3) { // chopped: show the wound
       ctx.fillStyle = '#E8D8B0';
@@ -618,17 +701,45 @@ function drawPlayer(ctx, cam, player, time) {
   ctx.fillStyle = '#FFD23F';
   ctx.beginPath(); ctx.arc(player.facing * 7 - 3, -44, 2.5, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(player.facing * 7 + 4, -44, 2.5, 0, Math.PI * 2); ctx.fill();
-  // Axe, raised while swinging.
-  const swingA = player.swing > 0 ? -1.2 + (1 - player.swing) * 1.6 : 0.5;
-  ctx.save();
-  ctx.translate(player.facing * 26, -6);
-  ctx.rotate(player.facing * swingA);
-  ctx.strokeStyle = '#6B4423';
-  ctx.lineWidth = 5;
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(player.facing * 26, -18); ctx.stroke();
-  ctx.fillStyle = '#B8B0A4';
-  ctx.beginPath(); ctx.moveTo(player.facing * 26, -26); ctx.lineTo(player.facing * 40, -16); ctx.lineTo(player.facing * 26, -8); ctx.closePath(); ctx.fill();
-  ctx.restore();
+  // V4: tombak digambar saat hasSpear — shaft panjang + mata tombak +
+  // kilau — menggantikan kapak. Sebelumnya hasSpear hanya mengubah angka
+  // damage; tidak ada satu piksel pun tombak di game.
+  if (player.hasSpear) {
+    const swingS = player.swing > 0 ? -1.2 + (1 - player.swing) * 1.6 : 0.5;
+    ctx.save();
+    ctx.translate(player.facing * 26, -6);
+    ctx.rotate(player.facing * swingS);
+    // Long shaft, held low and thrusting up-forward.
+    // V4b: shaft 5->7 + mata tombak diperbesar — di 300px shaft 5px jadi
+    // ~1px dan tombak nyaris hilang (dawn V4).
+    ctx.strokeStyle = '#7A5230';
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(-player.facing * 8, 22); ctx.lineTo(player.facing * 34, -52); ctx.stroke();
+    // Spearhead: a bright steel leaf at the tip.
+    ctx.fillStyle = '#D8D8D8';
+    ctx.beginPath();
+    ctx.moveTo(player.facing * 34, -52);
+    ctx.lineTo(player.facing * 58, -72);
+    ctx.lineTo(player.facing * 40, -38);
+    ctx.closePath(); ctx.fill();
+    // Glint on the spearhead so it reads at 300px.
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(player.facing * 38, -54); ctx.lineTo(player.facing * 52, -66); ctx.stroke();
+    ctx.restore();
+  } else {
+    // Axe, raised while swinging.
+    const swingA = player.swing > 0 ? -1.2 + (1 - player.swing) * 1.6 : 0.5;
+    ctx.save();
+    ctx.translate(player.facing * 26, -6);
+    ctx.rotate(player.facing * swingA);
+    ctx.strokeStyle = '#6B4423';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(player.facing * 26, -18); ctx.stroke();
+    ctx.fillStyle = '#B8B0A4';
+    ctx.beginPath(); ctx.moveTo(player.facing * 26, -26); ctx.lineTo(player.facing * 40, -16); ctx.lineTo(player.facing * 26, -8); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
   // Torch in the off hand when crafted.
   if (player.hasTorch) {
     ctx.strokeStyle = '#4A3220';
@@ -650,6 +761,10 @@ function drawWraith(ctx, cam, w, time) {
   if (w.scout) {
     ctx.fillStyle = 'rgba(127, 184, 232, 0.16)';
     ctx.beginPath(); ctx.ellipse(0, 0, w.radius + 30, w.radius + 22, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // V4: ember trail untuk tiap ring wraith (dulu hanya scout yang punya) —
+  // cincin wraith di cover kini meninggalkan jejak bara yang terbaca.
+  if (w.scout || w.ring) {
     ctx.fillStyle = 'rgba(255, 150, 60, 0.75)';
     for (let i = 0; i < 3; i += 1) {
       ctx.beginPath(); ctx.arc(-26 - i * 16, -8 - i * 10, 3 - i * 0.7, 0, Math.PI * 2); ctx.fill();
@@ -711,13 +826,13 @@ function drawWraith(ctx, cam, w, time) {
   }
   // Glowing eyes — the readable threat at small size. Red while winding up,
   // moon-blue while hunting, burning white-yellow while on fire, bigger and
-  // brighter for the scout.
-  const eyeR = w.scout ? 6 : w.windup > 0 ? 6 : w.burning > 0 ? 7 : 4.5;
+  // brighter for the scout. V4: ring wraiths get the biggest eyes of all.
+  const eyeR = w.ring ? 7 : w.scout ? 6 : w.windup > 0 ? 6 : w.burning > 0 ? 7 : 4.5;
   const eyeX = w.burning > 0 ? 10 : 8;
   const eyeY = w.burning > 0 ? -10 : -12;
-  ctx.fillStyle = w.windup > 0 ? '#FF2A1A' : w.burning > 0 ? '#FFE27A' : w.scout ? '#9FD8FF' : '#BFD4E6';
+  ctx.fillStyle = w.windup > 0 ? '#FF2A1A' : w.burning > 0 ? '#FFE27A' : w.scout || w.ring ? '#9FD8FF' : '#BFD4E6';
   ctx.shadowColor = w.burning > 0 ? '#FF7A1A' : w.windup > 0 ? '#FF2A1A' : '#7FB8E8';
-  ctx.shadowBlur = w.scout || w.windup > 0 || w.burning > 0 ? 18 : 8;
+  ctx.shadowBlur = w.ring ? 22 : w.scout || w.windup > 0 || w.burning > 0 ? 18 : 8;
   ctx.beginPath(); ctx.arc(-eyeX, eyeY, eyeR, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(eyeX, eyeY, eyeR, 0, Math.PI * 2); ctx.fill();
   ctx.shadowBlur = 0;
@@ -782,21 +897,34 @@ function drawFencesTraps(ctx, cam, world) {
   for (const f of world.fences) {
     if (f.hp <= 0) continue;
     const sx = f.x - cam.x; const sy = f.y - cam.y;
+    // V4: pagar sedikit lebih besar/jelas — 5 duri, lebih tinggi — supaya
+    // "sesuatu yang dibangun" terbaca di 300px. Murni visual; radius blokir
+    // tetap 26. (Visual berbasis HP ditolak audit: tidak terbaca di 300px.)
     ctx.strokeStyle = '#8A6A3A';
     ctx.lineWidth = 5;
-    for (let i = -1; i <= 1; i += 1) {
-      ctx.beginPath(); ctx.moveTo(sx + i * 16 - 8, sy + 14); ctx.lineTo(sx + i * 16, sy - 22); ctx.lineTo(sx + i * 16 + 8, sy + 14); ctx.stroke();
+    for (let i = -2; i <= 2; i += 1) {
+      ctx.beginPath(); ctx.moveTo(sx + i * 13 - 7, sy + 16); ctx.lineTo(sx + i * 13, sy - 30); ctx.lineTo(sx + i * 13 + 7, sy + 16); ctx.stroke();
     }
     ctx.strokeStyle = '#6B4A22';
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(sx - 26, sy + 2); ctx.lineTo(sx + 26, sy + 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx - 34, sy + 2); ctx.lineTo(sx + 34, sy + 2); ctx.stroke();
   }
   for (const t of world.traps) {
     const sx = t.x - cam.x; const sy = t.y - cam.y;
+    // V4: perangkap armed terbaca — isi amber redup + titik pusat terang,
+    // bukan sekadar lingkaran tipis yang hilang di 300px.
+    if (t.armed) {
+      ctx.fillStyle = 'rgba(255, 150, 60, 0.25)';
+      ctx.beginPath(); ctx.arc(sx, sy, 14, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.strokeStyle = t.armed ? '#C8B890' : '#555';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = t.armed ? 4 : 3;
     ctx.beginPath(); ctx.arc(sx, sy, 14, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(sx - 10, sy); ctx.lineTo(sx + 10, sy); ctx.moveTo(sx, sy - 10); ctx.lineTo(sx, sy + 10); ctx.stroke();
+    if (t.armed) {
+      ctx.fillStyle = '#FFB347';
+      ctx.beginPath(); ctx.arc(sx, sy, 4, 0, Math.PI * 2); ctx.fill();
+    }
   }
 }
 
@@ -820,7 +948,11 @@ function drawDarkness(ctx, cam, world, player, light) {
   darkCtx.fillRect(0, 0, VIEW.width, VIEW.height);
   darkCtx.globalCompositeOperation = 'destination-out';
   const holes = [];
-  if (world.fire.lit) holes.push({ x: world.fire.x - cam.x, y: world.fire.y - cam.y, r: FIRE.lightRadius });
+  // V4: lubang cahaya VISUAL api 320 — radius gameplay FIRE.lightRadius
+  // di config.js tetap 260 dan TIDAK disentuh; yang membesar hanya lubang
+  // di mask kegelapan, supaya cover tidak menutup segalanya di luar api.
+  const VISUAL_FIRE_LIGHT = 320;
+  if (world.fire.lit) holes.push({ x: world.fire.x - cam.x, y: world.fire.y - cam.y, r: VISUAL_FIRE_LIGHT });
   if (player.hasTorch) holes.push({ x: player.x - cam.x, y: player.y - cam.y, r: 150 });
   holes.push({ x: player.x - cam.x, y: player.y - cam.y, r: 90 });
   for (const h of holes) {
@@ -843,13 +975,52 @@ function drawNightGlows(ctx, cam, game) {
   for (const w of game.enemies) {
     const sx = w.x - cam.x; const sy = w.y - cam.y;
     if (sx < -40 || sx > VIEW.width + 40 || sy < -40 || sy > VIEW.height + 40) continue;
-    const r = w.brute ? 7 : 5;
+    // V4: mata malam lebih besar/terang — ring wraith paling besar, supaya
+    // ancaman terbaca di 300px (V3: hanya titik biru samar r=5).
+    const r = w.brute ? 8 : w.ring ? 9 : 7;
     ctx.fillStyle = w.windup > 0 ? '#FF2A1A' : '#9FD8FF';
     ctx.shadowColor = w.windup > 0 ? '#FF2A1A' : '#7FB8E8';
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = w.ring ? 24 : 16;
     ctx.beginPath(); ctx.arc(sx - 9, sy - 14, r, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(sx + 9, sy - 14, r, 0, Math.PI * 2); ctx.fill();
   }
+  ctx.restore();
+}
+
+function drawVolcanoNightGlow(ctx, cam, game) {
+  // V4b (koordinator): cahaya kawah + rim kerucut digambar SETELAH drawDarkness.
+  // Alasan: rim/glow V4 di drawVolcano ikut digelapkan mask (dark 0,9 x 0,72)
+  // sehingga kerucut tetap tak terbaca di cover 300px — hanya glow-nya yang
+  // bocor di atas banner. Pass ini memakai rumus vx/vy yang sama dengan
+  // drawVolcano (parallax 0,3x), deterministik, tanpa Math.random.
+  const light = daylight(game.world.time);
+  if (light >= 0.5) return;
+  const vx = VIEW.width / 2 + (WORLD.width / 2 - cam.x - VIEW.width / 2) * 0.3;
+  const vy = 150;
+  const s = 0.62;
+  ctx.save();
+  // Crater glow: warm radial halo so the summit reads as a volcano, not a hill.
+  const glow = ctx.createRadialGradient(vx, vy - 100 * s, 8, vx, vy - 100 * s, 150);
+  glow.addColorStop(0, 'rgba(255, 140, 40, 0.6)');
+  glow.addColorStop(0.5, 'rgba(255, 110, 30, 0.25)');
+  glow.addColorStop(1, 'rgba(255, 110, 30, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(vx, vy - 100 * s, 150, 0, Math.PI * 2); ctx.fill();
+  // Rim on the right (warm-lit) slope + faint wash, so the cone's triangle
+  // reads against the night sky.
+  ctx.strokeStyle = 'rgba(255, 150, 60, 0.65)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(vx + 60 * s, vy - 130 * s);
+  ctx.lineTo(vx + 420 * s, vy + 210 * s);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 122, 26, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(vx + 60 * s, vy - 130 * s);
+  ctx.lineTo(vx + 200 * s, vy + 60 * s);
+  ctx.lineTo(vx + 420 * s, vy + 210 * s);
+  ctx.lineTo(vx + 180 * s, vy + 210 * s);
+  ctx.closePath(); ctx.fill();
   ctx.restore();
 }
 
@@ -1119,7 +1290,6 @@ export function render(ctx, game) {
   ctx.fillRect(0, 0, VIEW.width, 300);
   drawFencesTraps(ctx, cam, world);
   drawFire(ctx, cam, world.fire, world.time, light, !!game.banner);
-  drawEmbers(ctx, cam, world);
   const actors = [
     ...enemies.map((e) => ({ y: e.y, draw: () => drawWraith(ctx, cam, e, world.time) })),
     { y: player.y, draw: () => drawPlayer(ctx, cam, player, world.time) },
@@ -1128,6 +1298,11 @@ export function render(ctx, game) {
   drawChopFx(ctx, cam, player, world.time);
   drawDarkness(ctx, cam, world, player, light);
   drawNightGlows(ctx, cam, game);
+  // V4b: pass cahaya volcano malam — setelah darkness (lihat drawVolcanoNightGlow).
+  drawVolcanoNightGlow(ctx, cam, game);
+  // V4: drawEmbers dipindah ke SETELAH drawDarkness — sebelumnya 70 ember
+  // dunia ikut digelapkan mask dan sia-sia.
+  drawEmbers(ctx, cam, world);
   drawFloaters(ctx, cam, game);
   drawHUD(ctx, game);
   if (game.banner) drawBanner(ctx, game.banner.text, game.banner.sub);
