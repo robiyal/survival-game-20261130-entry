@@ -1,6 +1,6 @@
 // The survivor: movement, gathering, hunger, health, stamina and the 8-slot
 // inventory. Every point of damage and every berry passes through here.
-import { PLAYER, SLOT_IDS, FIRE, WORLD, ISLAND_PLAY_RADIUS } from './config.js';
+import { PLAYER, SLOT_IDS, FIRE, WORLD, ISLAND_PLAY_RADIUS, INVENTORY_CAP_PER_ITEM } from './config.js';
 import { nodesNear, harvestNode, placeFence, placeTrap, feedFire } from './world.js';
 
 export function createPlayer(x, y) {
@@ -22,6 +22,7 @@ export function createPlayer(x, y) {
     swing: 0, // axe swing animation 0..1
     hurtFlash: 0,
     eating: 0,
+    cooking: null, // {item:'berry'|'mushroom', t: seconds} while a cook channel runs — one item at a time
     dead: false,
     steps: 0,
   };
@@ -34,7 +35,12 @@ export function inventoryCount(player) {
 }
 
 export function addItem(player, item, count) {
-  player.inventory[item] = (player.inventory[item] || 0) + count;
+  // Per-item cap (M-4): the stockpile stops at INVENTORY_CAP_PER_ITEM — any
+  // excess is lost, so gathering past the cap wastes the node. Refunds
+  // (fence/trap/cook-cancel) only ever restore what was just taken, so they
+  // can never be clipped by the cap in practice.
+  player.inventory[item] = Math.min(
+    INVENTORY_CAP_PER_ITEM, (player.inventory[item] || 0) + count);
 }
 
 export function takeItem(player, item, count) {
@@ -77,6 +83,44 @@ export function hurtPlayer(player, damage) {
   }
 }
 
+// Cooking is a channel, not an instant swap (M-3): one raw item at a time,
+// FIRE.cookTime seconds beside a lit fire. Starting takes the raw item now;
+// finishing pays the cooked meal; walking away (or the fire going out)
+// cancels the channel and REFUNDS the raw item, so the player never loses
+// food to a cancelled cook — only the time spent standing at the fire.
+export function startCook(player, world) {
+  if (player.cooking) return false; // one item at a time
+  const nearFire = Math.hypot(player.x - world.fire.x, player.y - world.fire.y) < FIRE.interactRadius;
+  if (!nearFire || !world.fire.lit) return false;
+  if ((player.inventory.berry || 0) > 0 && takeItem(player, 'berry', 1)) {
+    player.cooking = { item: 'berry', t: 0 };
+    return true;
+  }
+  if ((player.inventory.mushroom || 0) > 0 && takeItem(player, 'mushroom', 1)) {
+    player.cooking = { item: 'mushroom', t: 0 };
+    return true;
+  }
+  return false;
+}
+
+export function stepCooking(player, world, dt, onEvent) {
+  if (!player.cooking) return;
+  const nearFire = Math.hypot(player.x - world.fire.x, player.y - world.fire.y) < FIRE.interactRadius;
+  if (!nearFire || !world.fire.lit) {
+    addItem(player, player.cooking.item, 1); // cancel: raw item refunded
+    player.cooking = null;
+    if (onEvent) onEvent({ type: 'cookCancelled' });
+    return;
+  }
+  player.cooking.t += dt;
+  if (player.cooking.t >= FIRE.cookTime) {
+    const item = player.cooking.item;
+    player.cooking = null;
+    addItem(player, 'cooked', item === 'mushroom' ? 2 : 1);
+    if (onEvent) onEvent({ type: 'cooked', item });
+  }
+}
+
 export function stepPlayer(player, world, input, dt, onEvent) {
   if (player.dead) return;
   const speed = input.run && player.stamina > 1 ? PLAYER.speed * 1.35 : PLAYER.speed;
@@ -112,6 +156,9 @@ export function stepPlayer(player, world, input, dt, onEvent) {
   if (player.chopTimer > 0) player.chopTimer -= dt;
   if (player.attackTimer > 0) player.attackTimer -= dt;
   if (player.swing > 0) player.swing = Math.max(0, player.swing - dt * 2.2);
+  // A cook channel only advances while the player stays by the fire —
+  // stepCooking cancels (with refund) the moment they walk away.
+  stepCooking(player, world, dt, onEvent);
 
   // Mouse action: chop / gather / attack the nearest node or wraith in range.
   if (input.action && player.chopTimer <= 0) {
