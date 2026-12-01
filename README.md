@@ -23,6 +23,18 @@ python3 -m http.server 8092 --directory game   # then open http://localhost:8092
 1. **Fire economy:** wood + stone become firelight, tools and fences — but every log is a choice: feed the fire, or build the spear. Raw food fills you a little; cooked at the fire it fills you a lot.
 2. **Night threat:** when dusk ends, wraiths hunt outside the firelight and only fire + spear hold them. Fences chew their attacks, traps wound them, dawn burns them — and surviving a night pays a harvest bonus. Night 3 brings a brute.
 
+## Systems & balance
+
+**Two systems lock together.** (1) **Fire economy:** every log is a choice — feed the fire, or build the spear. Raw food fills you a little; cooked at the fire it fills you a lot. (2) **Night threat:** wraiths hunt outside the firelight and only fire + spear hold them. Night 3 brings the brute, the one enemy that walks straight through firelight.
+
+**Recipes (craft with keys 4–7):** Torch — 1 wood + 1 fiber: light in hand, and wraiths within 150 px of you slow to half speed (brutes don't fear fire). Spear — 2 wood + 1 stone: 60 damage, one-shots a wraith, three-shots a brute. Spike fence — 3 wood: blocks wraiths and brutes, chewed down 1 HP per hit. Trap — 1 wood + 2 stone: 45 damage to anything that steps on it, one trap per wraith per step.
+
+**Cooking costs time:** raw food cooks at a lit fire, 2.0 s per item, one item at a time — walk away (or the fire goes out) and the channel cancels with the raw food refunded. **Inventory caps at 25 per item** — gathering past the cap wastes the node, so stockpiling is a budget, not a free win.
+
+**Night waves:** night 1 — 2 wraiths; night 2 — 4 wraiths; night 3 — 6 wraiths + 2 brutes. Surviving a night pays 250 + a 60 harvest bonus at dawn; a wraith is worth 40, a brute 120 (max 1,650 over 3 nights).
+
+**Balance, simulated (600 games, headless Node, seeds 7–106, the real game code — not a re-implementation):** a skilled player survives all 3 nights in 100% of games (1,650/1,650, ~0 damage taken); a player who only stands at the fire survives night 3 in 4%; a random player who never feeds the fire, eats or crafts dies of starvation in 100% of games; doing nothing dies on night 1. Full V3 → V4 tables: [BALANCE.md](BALANCE.md).
+
 ## Layout
 
 - `game/index.html` + `game/src/main.js` — page and game loop.
