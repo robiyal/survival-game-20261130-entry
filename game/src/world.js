@@ -104,8 +104,10 @@ export function harvestNode(world, node) {
 }
 
 export function placeFence(world, x, y) {
+  // F-13: a dead fence (hp <= 0) is invisible (render skips it) and must not
+  // block a rebuild forever — ignore it in the spacing check.
   for (const f of world.fences) {
-    if (Math.hypot(f.x - x, f.y - y) < 46) return false;
+    if (f.hp > 0 && Math.hypot(f.x - x, f.y - y) < 46) return false;
   }
   world.fences.push({ x, y, hp: 3 });
   return true;
@@ -136,6 +138,12 @@ export function stepWorld(world, dt) {
       world.fire.fuel = 0;
       world.fire.lit = false;
     }
+  }
+  // F-13: sweep dead fences out of the array — a fence at hp <= 0 is
+  // invisible and can never be repaired, so keeping it would leak entries
+  // and (before the placeFence fix) block rebuilds at that spot forever.
+  if (world.fences.length > 0) {
+    world.fences = world.fences.filter((f) => f.hp > 0);
   }
   for (const e of world.embers) {
     e.x += e.v * dt;
