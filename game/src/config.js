@@ -96,7 +96,7 @@ export const NIGHT_WAVES = [
 ];
 
 export const RECIPES = [
-  { id: 'torch', name: 'OBOR', need: { wood: 1, fiber: 1 }, desc: 'Cahaya kecil di tangan' },
+  { id: 'torch', name: 'OBOR', need: { wood: 1, fiber: 1 }, desc: 'Cahaya di tangan · Wraith melambat' },
   { id: 'spear', name: 'TOMBAK', need: { wood: 2, stone: 1 }, desc: 'Serang lebih jauh & kuat' },
   { id: 'fence', name: 'PAGAR DURI', need: { wood: 3 }, desc: 'Wraith tak bisa lewat' },
   { id: 'trap', name: 'PERANGKAP', need: { wood: 1, stone: 2 }, desc: 'Lukai wraith yang lewat' },
@@ -115,5 +115,12 @@ export const ITEMS = {
 // player.slots and the HUD both read this; never literal-copy the list.
 export const SLOT_IDS = ['wood', 'stone', 'berry', 'fiber', 'mushroom', 'cooked', 'spear', 'torch'];
 export const INVENTORY_SLOTS = SLOT_IDS.length;
+
+// Per-item inventory cap (M-4, V4): no single resource stockpiles past 25.
+// Hoarding 71.9 wood + 93.7 cooked at dawn 3 had zero cost in V3; the cap
+// makes the stockpile a real budget — gather too much early and the excess
+// is LOST (nodes are finite: 46 trees = 92 wood). It is per-item, NOT a
+// total cap: a total cap of 40 would punish gathering itself (SIM-REPORT).
+export const INVENTORY_CAP_PER_ITEM = 25;
 
 export const SCORE = { nightSurvived: 250, wraithSlain: 40, bruteSlain: 120, dawnHarvest: 60 };
