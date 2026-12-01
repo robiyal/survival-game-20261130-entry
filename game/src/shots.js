@@ -56,7 +56,9 @@ function ringWraiths(game, count) {
   for (let i = 0; i < count; i += 1) {
     const a = angles[i % angles.length];
     const r = FIRE.lightRadius - 10; // at the firelight's edge, half-lit and readable
-    game.enemies.push(createWraith(world.fire.x + Math.cos(a) * r, world.fire.y + Math.sin(a) * r, false));
+    const w = createWraith(world.fire.x + Math.cos(a) * r, world.fire.y + Math.sin(a) * r, false);
+    w.ring = true; // V4: ring wraiths get an ember trail + bigger eyes (render.js)
+    game.enemies.push(w);
   }
 }
 
@@ -93,9 +95,14 @@ export function stageShot(name, game) {
     game.world.fire.fuel = 64;
     game.player.health = 82;
     game.player.hunger = 64;
-    game.score = 290; // night 1 survived (250) + 1 wraith slain (40)
+    // V4: 390 = 310 fajar malam 1 (250 survived + 60 harvest) + 2 wraith
+    // malam 1 x 40. V3 (290) mustahil: fajar membayar 250 + 60, bukan 250.
+    game.score = 390;
     stockForNight(game);
     placeTwoFences(game);
+    // V4: trap armed di jalur pendekatan wraith bawah (sudut 1.57), dekat
+    // tepi cahaya api — antara api dan wraith cincin bawah.
+    game.world.traps.push({ x: game.world.fire.x + 5, y: game.world.fire.y + 225, armed: true });
     ringWraiths(game, 3);
     game.showBanner('MALAM 2 — BERTAHANLAH', 'Api menyala · 3 wraith mendekat', 999);
     return 'play';
@@ -104,9 +111,12 @@ export function stageShot(name, game) {
     simulate(game, 14);
     game.world.time = 22; // bright midday
     game.world.night = 1;
-    game.player.health = 96;
-    game.player.hunger = 78;
-    game.score = 40; // first wraith of the morning, slain at dawn
+    // V4: hari 1, sebelum malam apa pun — belum ada fajar (skor 0, bukan 40:
+    // tidak ada wraith sebelum malam 1) dan tanpa musuh health 100.
+    // Hunger 81 = 92 - 0,8 x 14 dtk simulate.
+    game.player.health = 100;
+    game.player.hunger = 81;
+    game.score = 0;
     addItem(game.player, 'wood', 4);
     addItem(game.player, 'stone', 2);
     addItem(game.player, 'berry', 3);
@@ -130,12 +140,18 @@ export function stageShot(name, game) {
   }
   if (name === 'craft') {
     simulate(game, 34);
-    game.world.time = 63; // dusk — the light is turning
+    // V4: time 63 -> 58 (light 0,16 -> 0,31, masih senja) + hasTorch=true,
+    // supaya separuh kiri frame tidak lagi hitam dan obor terlihat.
+    game.world.time = 58; // dusk — the light is turning
     game.world.night = 1;
     game.world.fire.fuel = 71;
-    game.player.health = 88;
-    game.player.hunger = 58;
-    game.score = 120; // three wraiths slain across night 1
+    // V4: senja hari 1, sebelum malam 1 — belum ada fajar/kill (skor 0,
+    // bukan 120: malam 1 belum terjadi dan hanya punya 2 wraith).
+    // Hunger 65 = 92 - 0,8 x 34 dtk simulate; health 100 tanpa musuh.
+    game.player.health = 100;
+    game.player.hunger = 65;
+    game.score = 0;
+    game.player.hasTorch = true;
     addItem(game.player, 'wood', 5);
     addItem(game.player, 'stone', 3);
     addItem(game.player, 'fiber', 2);
@@ -158,12 +174,18 @@ export function stageShot(name, game) {
   game.world.fire.fuel = 22;
   game.player.health = 90;
   game.player.hunger = 70;
-  game.score = 370; // night 1 (250) + dawn harvest (60) + wraiths burned (60)
+  // V4: 700 = 2 fajar x 310 (250 survived + 60 harvest) + 2 wraith x 40.
+  // V3 (370) mustahil: dua fajar saja sudah 620 minimum.
+  game.score = 700;
+  // V4: pahlawan pasca-kemenangan memegang tombak (slot HUD Tombak jadi 1).
+  game.player.hasSpear = true;
   addItem(game.player, 'cooked', 2);
   addItem(game.player, 'berry', 4);
   game.player.x = game.world.fire.x + 30;
   game.player.y = game.world.fire.y + 130;
   placeTwoFences(game); // the fence line that held the night, still standing at dawn
+  // V4: satu trap armed dekat garis pagar kanan — sisa pertahanan malam.
+  game.world.traps.push({ x: game.world.fire.x + 150, y: game.world.fire.y + 135, armed: true });
   game.player.x = game.world.fire.x + 30;
   game.player.y = game.world.fire.y + 130;
   placeBurningWraiths(game); // three wraiths burning in the open, not at the dark edge
