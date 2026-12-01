@@ -100,9 +100,12 @@ export function stageShot(name, game) {
     game.score = 390;
     stockForNight(game);
     placeTwoFences(game);
-    // V4: trap armed di jalur pendekatan wraith bawah (sudut 1.57), dekat
-    // tepi cahaya api — antara api dan wraith cincin bawah.
-    game.world.traps.push({ x: game.world.fire.x + 5, y: game.world.fire.y + 225, armed: true });
+    // V5: trap armed di kiri-bawah api (bukan di jalur wraith bawah) —
+    // V4 menaruhnya di (fire.x+5, fire.y+225), ~25px dari wraith cincin
+    // bawah (sudut 1,57, r=250) sehingga trap tertutup badan wraith dan
+    // tidak terbaca. Posisi baru (-120, +210) jelas dari ketiga wraith
+    // (jarak >100px), masih di tepi cahaya api. Staging posisi saja.
+    game.world.traps.push({ x: game.world.fire.x - 120, y: game.world.fire.y + 210, armed: true });
     ringWraiths(game, 3);
     game.showBanner('MALAM 2 — BERTAHANLAH', 'Api menyala · 3 wraith mendekat', 999);
     return 'play';
@@ -185,6 +188,8 @@ export function stageShot(name, game) {
   game.player.y = game.world.fire.y + 130;
   placeTwoFences(game); // the fence line that held the night, still standing at dawn
   // V4: satu trap armed dekat garis pagar kanan — sisa pertahanan malam.
+  // V5: terverifikasi terbaca full-size + 300px (lingkaran amber di kanan
+  // hero, di bawah wraith terbakar) — posisi tidak diubah.
   game.world.traps.push({ x: game.world.fire.x + 150, y: game.world.fire.y + 135, armed: true });
   game.player.x = game.world.fire.x + 30;
   game.player.y = game.world.fire.y + 130;
