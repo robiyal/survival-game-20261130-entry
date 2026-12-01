@@ -41,7 +41,9 @@ function drawSky(ctx, light, time) {
     bottom = '#C9D6DE';
     // V4: matahari siang diperkuat — core lebih terang + glow lebih kuat,
     // supaya cakram tidak hilang di langit pucat pada 300px.
-    disc = { x: 1050, y: 92, r: 34, core: '#FFF6D8', glow: 'rgba(255, 240, 180, 0.6)' };
+    // V5c: cakram 34->40 + glow 0,6->0,75 — day adalah shot dengan lift
+    // terkecil di siklus 1–2; matahari jadi focal point langit yang jelas.
+    disc = { x: 1050, y: 92, r: 40, core: '#FFF6D8', glow: 'rgba(255, 240, 180, 0.75)' };
   } else if (phase === 'dusk') {
     g.addColorStop(0, '#3A3040');
     g.addColorStop(0.6, '#8A4A34');
@@ -99,6 +101,19 @@ function drawSky(ctx, light, time) {
     ctx.fillStyle = phase === 'dusk' ? `rgba(232, 134, 58, ${ca})` : `rgba(220, 232, 242, ${ca})`;
     ctx.beginPath(); ctx.ellipse(cxp, cyp, 66 + hash2(i, 41) * 40, 15 + hash2(i, 55) * 8, 0, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(cxp + 42, cyp + 6, 44, 11, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // V5: sapuan kuas halus di langit — elips besar alpha rendah, warna
+  // mengikuti fase (hangat di fajar/senja, biru pucat di siang, biru dalam
+  // di malam), posisi dari hash2 (deterministik, statis per frame).
+  for (let i = 0; i < 6; i += 1) {
+    const bx = hash2(i, 97) * VIEW.width;
+    const by = 30 + hash2(i, 113) * 240;
+    const bw = 180 + hash2(i, 131) * 120;
+    const bh = 16 + hash2(i, 149) * 14;
+    ctx.fillStyle = phase === 'night' ? `rgba(90, 110, 150, ${0.07 + hash2(i, 163) * 0.05})`
+      : phase === 'dusk' || (phase === 'day' && time < 8) ? `rgba(255, 150, 70, ${0.07 + hash2(i, 163) * 0.05})`
+      : `rgba(255, 255, 255, ${0.07 + hash2(i, 163) * 0.05})`;
+    ctx.beginPath(); ctx.ellipse(bx, by, bw, bh, 0, 0, Math.PI * 2); ctx.fill();
   }
   // Falling ash: short diagonal streaks, denser near the volcano.
   ctx.strokeStyle = phase === 'night' ? 'rgba(191, 212, 230, 0.20)' : 'rgba(107, 93, 79, 0.30)';
@@ -381,10 +396,44 @@ function drawGround(ctx, cam, world, light, fire) {
     }
   }
   ctx.restore();
+  // V5: patch painterly besar — elips hangat/dingin 70–140 px pada grid
+  // kasar 160 px, alpha 0,07–0,11, posisi dari hash2 (world-anchored,
+  // deterministik). Tanah tidak lagi satu gradien datar: ada sapuan hangat
+  // di dekat api dan sapuan dingin di kejauhan.
+  ctx.save();
+  const pCell = 160;
+  const px0 = Math.floor(cam.x / pCell) - 1;
+  const px1 = Math.floor((cam.x + VIEW.width) / pCell) + 1;
+  const py0 = Math.floor(cam.y / pCell) - 1;
+  const py1 = Math.floor((cam.y + VIEW.height) / pCell) + 1;
+  for (let gx = px0; gx <= px1; gx += 1) {
+    for (let gy = py0; gy <= py1; gy += 1) {
+      const h = hash2(gx + 701, gy + 809);
+      if (h < 0.35) continue;
+      const pxx = gx * pCell + hash2(gx, gy + 911) * pCell - cam.x;
+      const pyy = gy * pCell + hash2(gx + 517, gy) * pCell - cam.y;
+      // V5b: patch lebih besar (60–120 -> 70–140) + alpha lebih kuat
+      // (0,05–0,08 -> 0,07–0,11) — siklus 1 nyaris tak terbaca di 300px.
+      const pr = 70 + hash2(gx + 31, gy) * 70;
+      const warm = h > 0.68;
+      ctx.fillStyle = warm
+        ? (light > 0.5 ? `rgba(232, 150, 70, ${0.07 + hash2(gx, gy + 7) * 0.04})` : `rgba(255, 122, 26, ${0.07 + hash2(gx, gy + 7) * 0.04})`)
+        : (light > 0.5 ? `rgba(90, 120, 70, ${0.07 + hash2(gx, gy + 7) * 0.04})` : `rgba(90, 110, 150, ${0.07 + hash2(gx, gy + 7) * 0.04})`);
+      ctx.beginPath(); ctx.ellipse(pxx, pyy, pr, pr * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
   // Scorched earth around the hearth: the fire has burned this ground black,
   // with ember specks still glowing in the scorch.
   if (fire) {
     const fx = fire.x - cam.x; const fy = fire.y - cam.y;
+    // V5: light pool hangat di tanah sekitar api — lingkaran cahaya lembut
+    // radius 300 yang menghangatkan ground sebelum scorch digambar di atasnya.
+    const pool = ctx.createRadialGradient(fx, fy, 20, fx, fy, 300);
+    pool.addColorStop(0, light > 0.5 ? 'rgba(255, 170, 80, 0.10)' : 'rgba(255, 150, 60, 0.16)');
+    pool.addColorStop(1, 'rgba(255, 150, 60, 0)');
+    ctx.fillStyle = pool;
+    ctx.beginPath(); ctx.arc(fx, fy, 300, 0, Math.PI * 2); ctx.fill();
     const sc = ctx.createRadialGradient(fx, fy, 10, fx, fy, 220);
     sc.addColorStop(0, 'rgba(12, 9, 7, 0.55)');
     sc.addColorStop(0.6, 'rgba(26, 21, 18, 0.35)');
@@ -609,15 +658,17 @@ function drawFire(ctx, cam, fire, time, light, hideLabel) {
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 3; i += 1) {
       const sa = -Math.PI / 2 + (i - 1) * 0.55 + Math.sin(time * 2.1 + i * 2.4) * 0.08;
-      const sl = radius * (1.25 + 0.15 * Math.sin(time * 3.3 + i * 1.7));
+      // V5: shafts cahaya lebih kuat + lebih panjang (alpha 0,20->0,30,
+      // panjang 1,25->1,45) — api membaca sebagai volume cahaya, bukan disc.
+      const sl = radius * (1.45 + 0.15 * Math.sin(time * 3.3 + i * 1.7));
       const sg = ctx.createLinearGradient(sx, sy, sx + Math.cos(sa) * sl, sy + Math.sin(sa) * sl);
-      sg.addColorStop(0, 'rgba(255, 190, 90, 0.20)');
+      sg.addColorStop(0, 'rgba(255, 190, 90, 0.30)');
       sg.addColorStop(1, 'rgba(255, 190, 90, 0)');
       ctx.fillStyle = sg;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + Math.cos(sa - 0.09) * sl, sy + Math.sin(sa - 0.09) * sl);
-      ctx.lineTo(sx + Math.cos(sa + 0.09) * sl, sy + Math.sin(sa + 0.09) * sl);
+      ctx.lineTo(sx + Math.cos(sa - 0.11) * sl, sy + Math.sin(sa - 0.11) * sl);
+      ctx.lineTo(sx + Math.cos(sa + 0.11) * sl, sy + Math.sin(sa + 0.11) * sl);
       ctx.closePath(); ctx.fill();
     }
     ctx.restore();
@@ -649,6 +700,13 @@ function drawFire(ctx, cam, fire, time, light, hideLabel) {
     ctx.moveTo(sx - 8, sy);
     ctx.quadraticCurveTo(sx - 6, sy - fh * 0.55, sx, sy - fh * 0.7);
     ctx.quadraticCurveTo(sx + 6, sy - fh * 0.55, sx + 8, sy);
+    ctx.closePath(); ctx.fill();
+    // V5: core putih-panas — jantung api yang pekat, bukan sekadar kuning.
+    ctx.fillStyle = '#FFF6D8';
+    ctx.beginPath();
+    ctx.moveTo(sx - 5, sy);
+    ctx.quadraticCurveTo(sx - 4, sy - fh * 0.3, sx, sy - fh * 0.42);
+    ctx.quadraticCurveTo(sx + 4, sy - fh * 0.3, sx + 5, sy);
     ctx.closePath(); ctx.fill();
   } else {
     // Dead fire: cold stones and a wisp of smoke.
@@ -710,22 +768,29 @@ function drawPlayer(ctx, cam, player, time) {
     ctx.translate(player.facing * 26, -6);
     ctx.rotate(player.facing * swingS);
     // Long shaft, held low and thrusting up-forward.
-    // V4b: shaft 5->7 + mata tombak diperbesar — di 300px shaft 5px jadi
-    // ~1px dan tombak nyaris hilang (dawn V4).
+    // V5: shaft 7->10 px + mata tombak diperbesar (tip 58->66, -72->-84)
+    // + halo kilau di kepala tombak — V4-REPORT: tombak masih garis tipis
+    // di 300px. Di thumbnail 300px shaft 10px = ~2,3px + halo = terbaca.
     ctx.strokeStyle = '#7A5230';
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 10;
     ctx.beginPath(); ctx.moveTo(-player.facing * 8, 22); ctx.lineTo(player.facing * 34, -52); ctx.stroke();
+    // Halo kilau di sekitar mata tombak: lingkaran lembut di belakang baja.
+    const halo = ctx.createRadialGradient(player.facing * 50, -62, 2, player.facing * 50, -62, 30);
+    halo.addColorStop(0, 'rgba(255, 255, 255, 0.35)');
+    halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(player.facing * 50, -62, 30, 0, Math.PI * 2); ctx.fill();
     // Spearhead: a bright steel leaf at the tip.
     ctx.fillStyle = '#D8D8D8';
     ctx.beginPath();
     ctx.moveTo(player.facing * 34, -52);
-    ctx.lineTo(player.facing * 58, -72);
-    ctx.lineTo(player.facing * 40, -38);
+    ctx.lineTo(player.facing * 66, -84);
+    ctx.lineTo(player.facing * 44, -40);
     ctx.closePath(); ctx.fill();
     // Glint on the spearhead so it reads at 300px.
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(player.facing * 38, -54); ctx.lineTo(player.facing * 52, -66); ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(player.facing * 40, -56); ctx.lineTo(player.facing * 58, -76); ctx.stroke();
     ctx.restore();
   } else {
     // Axe, raised while swinging.
@@ -804,6 +869,14 @@ function drawWraith(ctx, cam, w, time) {
   ctx.lineTo(-br * 0.7, br);
   ctx.quadraticCurveTo(-br, -br * 0.4, 0, -br - 8);
   ctx.closePath(); ctx.fill();
+  // V5: rim dingin tipis di busur atas badan (wraith tidak terbakar) —
+  // siluet gelap pisah dari tanah gelap di malam hari, terutama di 300px.
+  // V5b: alpha 0,5->0,65, lebar 2,5->3,5 — siklus 1 nyaris tak terlihat.
+  if (w.burning <= 0) {
+    ctx.strokeStyle = 'rgba(159, 216, 255, 0.65)';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.arc(0, -br * 0.1, br + 4, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+  }
   if (w.burning > 0) {
     // Dark outline: the charred silhouette against the dark ground.
     ctx.strokeStyle = 'rgba(12, 9, 7, 0.85)';
@@ -911,19 +984,25 @@ function drawFencesTraps(ctx, cam, world) {
   }
   for (const t of world.traps) {
     const sx = t.x - cam.x; const sy = t.y - cam.y;
-    // V4: perangkap armed terbaca — isi amber redup + titik pusat terang,
-    // bukan sekadar lingkaran tipis yang hilang di 300px.
+    // V5: perangkap diperbesar (r 14->20) + isi amber lebih kuat (0,25->0,45)
+    // + ring luar r=26 + titik pusat 4->6 — V4: trap hilang di 300px.
+    // Di thumbnail 300px, r=20 + ring = ~11px diameter + glow amber.
     if (t.armed) {
-      ctx.fillStyle = 'rgba(255, 150, 60, 0.25)';
-      ctx.beginPath(); ctx.arc(sx, sy, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 150, 60, 0.5)';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(sx, sy, 26, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 150, 60, 0.45)';
+      ctx.beginPath(); ctx.arc(sx, sy, 20, 0, Math.PI * 2); ctx.fill();
     }
     ctx.strokeStyle = t.armed ? '#C8B890' : '#555';
-    ctx.lineWidth = t.armed ? 4 : 3;
-    ctx.beginPath(); ctx.arc(sx, sy, 14, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(sx - 10, sy); ctx.lineTo(sx + 10, sy); ctx.moveTo(sx, sy - 10); ctx.lineTo(sx, sy + 10); ctx.stroke();
+    ctx.lineWidth = t.armed ? 5 : 3;
+    ctx.beginPath(); ctx.arc(sx, sy, 20, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx - 14, sy); ctx.lineTo(sx + 14, sy); ctx.moveTo(sx, sy - 14); ctx.lineTo(sx, sy + 14); ctx.stroke();
     if (t.armed) {
       ctx.fillStyle = '#FFB347';
-      ctx.beginPath(); ctx.arc(sx, sy, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FFF2CC';
+      ctx.beginPath(); ctx.arc(sx, sy, 2.5, 0, Math.PI * 2); ctx.fill();
     }
   }
 }
@@ -953,7 +1032,9 @@ function drawDarkness(ctx, cam, world, player, light) {
   // di mask kegelapan, supaya cover tidak menutup segalanya di luar api.
   const VISUAL_FIRE_LIGHT = 320;
   if (world.fire.lit) holes.push({ x: world.fire.x - cam.x, y: world.fire.y - cam.y, r: VISUAL_FIRE_LIGHT });
-  if (player.hasTorch) holes.push({ x: player.x - cam.x, y: player.y - cam.y, r: 150 });
+  // V5c: lubang cahaya obor 150->170 (visual saja) — craft adalah shot
+  // dengan lift terkecil kedua; separuh kiri frame butuh cahaya lebih.
+  if (player.hasTorch) holes.push({ x: player.x - cam.x, y: player.y - cam.y, r: 170 });
   holes.push({ x: player.x - cam.x, y: player.y - cam.y, r: 90 });
   for (const h of holes) {
     const g = darkCtx.createRadialGradient(h.x, h.y, 10, h.x, h.y, h.r);
@@ -1000,12 +1081,14 @@ function drawVolcanoNightGlow(ctx, cam, game) {
   const s = 0.62;
   ctx.save();
   // Crater glow: warm radial halo so the summit reads as a volcano, not a hill.
-  const glow = ctx.createRadialGradient(vx, vy - 100 * s, 8, vx, vy - 100 * s, 150);
-  glow.addColorStop(0, 'rgba(255, 140, 40, 0.6)');
-  glow.addColorStop(0.5, 'rgba(255, 110, 30, 0.25)');
+  // V5: diperkuat sedikit (r 150->170, alpha 0,6->0,7) — banner tetap di
+  // atasnya (digambar setelah pass ini, backing sendiri).
+  const glow = ctx.createRadialGradient(vx, vy - 100 * s, 8, vx, vy - 100 * s, 170);
+  glow.addColorStop(0, 'rgba(255, 140, 40, 0.7)');
+  glow.addColorStop(0.5, 'rgba(255, 110, 30, 0.32)');
   glow.addColorStop(1, 'rgba(255, 110, 30, 0)');
   ctx.fillStyle = glow;
-  ctx.beginPath(); ctx.arc(vx, vy - 100 * s, 150, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(vx, vy - 100 * s, 170, 0, Math.PI * 2); ctx.fill();
   // Rim on the right (warm-lit) slope + faint wash, so the cone's triangle
   // reads against the night sky.
   ctx.strokeStyle = 'rgba(255, 150, 60, 0.65)';
@@ -1263,6 +1346,61 @@ export function drawGameOver(ctx, game) {
   ctx.restore();
 }
 
+// V5: grade pass full-frame — split-tone hangat/dingin, vignette sinematik,
+// film grain seeded. Dipanggil di render() SETELAH adegan selesai dan
+// SEBELUM HUD, supaya HUD/banner tetap tajam. Grain di-anchor ke LAYAR
+// (hash2 per sel layar, tanpa `time`) — statis, tidak flicker, dan
+// byte-identik di tiap capture. Tanpa Math.random / Date.now.
+function drawGrade(ctx, light) {
+  const W = VIEW.width; const H = VIEW.height;
+  ctx.save();
+  // Split-tone: langit dingin di atas, tanah hangat di bawah.
+  // V5b: alpha 0,07->0,10 — siklus 1 terlalu halus untuk terbaca di 300px.
+  const tone = ctx.createLinearGradient(0, 0, 0, H);
+  tone.addColorStop(0, 'rgba(120, 160, 205, 0.10)');
+  tone.addColorStop(0.45, 'rgba(120, 160, 205, 0)');
+  tone.addColorStop(0.75, 'rgba(255, 122, 26, 0)');
+  tone.addColorStop(1, 'rgba(255, 122, 26, 0.10)');
+  ctx.fillStyle = tone;
+  ctx.fillRect(0, 0, W, H);
+  // Vignette sinematik: tepi gelap, tengah terang.
+  // V5b: 0,26->0,20 — siklus 1 menggelapkan sudut cover lebih dari V4.
+  const vg = ctx.createRadialGradient(W / 2, H * 0.46, H * 0.32, W / 2, H * 0.46, H * 0.95);
+  vg.addColorStop(0, 'rgba(8, 6, 14, 0)');
+  vg.addColorStop(1, 'rgba(8, 6, 14, 0.20)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+  // Film grain: bintik 2px pada grid 8px, dua pass (terang + gelap).
+  // Diprarender SEKALI ke canvas offscreen (screen-anchored, statis,
+  // deterministik) — drawImage per frame, bukan ribuan fillRect per frame.
+  if (!grainCanvas) {
+    grainCanvas = document.createElement('canvas');
+    grainCanvas.width = W;
+    grainCanvas.height = H;
+    const gctx = grainCanvas.getContext('2d');
+    const cell = 8;
+    const gx1 = Math.ceil(W / cell); const gy1 = Math.ceil(H / cell);
+    gctx.fillStyle = 'rgba(255, 240, 220, 0.05)';
+    for (let gx = 0; gx < gx1; gx += 1) {
+      for (let gy = 0; gy < gy1; gy += 1) {
+        const h = hash2(gx + 1103, gy + 1201);
+        if (h < 0.28) gctx.fillRect(gx * cell + hash2(gx, gy + 1301) * 6, gy * cell + hash2(gx + 1409, gy) * 6, 2, 2);
+      }
+    }
+    gctx.fillStyle = 'rgba(8, 6, 14, 0.06)';
+    for (let gx = 0; gx < gx1; gx += 1) {
+      for (let gy = 0; gy < gy1; gy += 1) {
+        const h = hash2(gx + 1501, gy + 1601);
+        if (h < 0.28) gctx.fillRect(gx * cell + hash2(gx, gy + 1701) * 6, gy * cell + hash2(gx + 1801, gy) * 6, 2, 2);
+      }
+    }
+  }
+  ctx.drawImage(grainCanvas, 0, 0);
+  ctx.restore();
+}
+
+let grainCanvas = null;
+
 export function render(ctx, game) {
   const { world, player, enemies } = game;
   const cam = cameraFor(player);
@@ -1304,6 +1442,9 @@ export function render(ctx, game) {
   // dunia ikut digelapkan mask dan sia-sia.
   drawEmbers(ctx, cam, world);
   drawFloaters(ctx, cam, game);
+  // V5: grade pass full-frame sebelum HUD (lihat drawGrade) — split-tone,
+  // vignette, grain. HUD/banner digambar setelahnya, tetap tajam.
+  drawGrade(ctx, light);
   drawHUD(ctx, game);
   if (game.banner) drawBanner(ctx, game.banner.text, game.banner.sub);
   if (game.craftOpen) drawCraftMenu(ctx, game);
