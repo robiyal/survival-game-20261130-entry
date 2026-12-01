@@ -61,6 +61,13 @@ export function stepEnemies(enemies, world, player, dt, onEvent) {
     const distPlayer = Math.hypot(dx, dy);
     const distFire = Math.hypot(e.x - fire.x, e.y - fire.y);
     const fireLit = fire.lit;
+    // Torch R5: a wraith within 150 px of a torch-carrying player hunts at
+    // half speed — the flame buys reaction time and kiting room, it does
+    // NOT repel (a full repel would make the player wraith-proof for a
+    // night at the cost of 1 wood + 1 fiber). Brutes are NOT slowed:
+    // "brute tidak takut api". Applies to the hunt approach only — the
+    // firelight repel below is the wraith fleeing the fire, not hunting.
+    const torchSlow = (!e.brute && player.hasTorch && distPlayer < 150) ? 0.5 : 1;
     // Fences block: a wraith that touches a fence chews it instead of passing.
     let blocked = false;
     for (const f of world.fences) {
@@ -75,13 +82,20 @@ export function stepEnemies(enemies, world, player, dt, onEvent) {
       }
     }
     // Traps bite: an armed trap wounds a wraith that steps on it.
+    // F-04: ONE trap per wraith per step — after the first trap fires, break
+    // so a second trap on the same spot stays armed for the next wraith
+    // (before: one wraith could eat two traps at once, and a wraith at
+    // <=45 HP could fire wraithSlain twice for one kill). The e.dead check
+    // inside the loop is a second guard against a double slain event.
     for (const t of world.traps) {
+      if (e.dead) break;
       if (t.armed && Math.hypot(e.x - t.x, e.y - t.y) < e.radius + 18) {
         t.armed = false;
         e.hp -= 45;
         e.hurtFlash = 0.25;
         onEvent({ type: 'trap', x: t.x, y: t.y });
         if (e.hp <= 0) { e.dead = true; onEvent({ type: 'wraithSlain', brute: e.brute, score: e.brute ? SCORE.bruteSlain : SCORE.wraithSlain, x: e.x, y: e.y }); }
+        break;
       }
     }
     if (e.dead) continue;
@@ -111,11 +125,12 @@ export function stepEnemies(enemies, world, player, dt, onEvent) {
       continue;
     }
     // Hunt the player, with a slow weave so the pack does not stack.
+    // Torch-slowed wraiths (see above) approach at half speed here.
     e.phase += dt * 2;
     const weave = Math.sin(e.phase) * 0.5;
     const ang = Math.atan2(dy, dx) + weave * 0.3;
-    e.x += Math.cos(ang) * e.speed * dt;
-    e.y += Math.sin(ang) * e.speed * dt;
+    e.x += Math.cos(ang) * e.speed * torchSlow * dt;
+    e.y += Math.sin(ang) * e.speed * torchSlow * dt;
   }
   // Sweep the dead out of the list.
   for (let i = enemies.length - 1; i >= 0; i -= 1) {
